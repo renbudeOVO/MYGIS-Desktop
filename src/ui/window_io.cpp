@@ -6,6 +6,7 @@
 #include "core/context.h"
 #include "core/project.h"
 #include "core/sources.h"
+#include "core/table.h"
 #include "core/portable.h"
 #include <QCheckBox>
 #include <QDesktopServices>
@@ -316,7 +317,7 @@ void MainWindow::dropEvent(QDropEvent* e) {
 void MainWindow::chooseData() {
     auto v=filters(vectorExtensions()),r=filters(rasterExtensions());
     auto paths=QFileDialog::getOpenFileNames(this,"添加矢量或栅格数据",lastFolder(),
-        "空间数据 ("+v+" "+r+");;矢量 ("+v+");;栅格 ("+r+");;所有文件 (*)");
+        "空间数据 ("+v+" "+r+");;表格 (*.csv *.tsv *.xlsx *.ods);;矢量 ("+v+");;栅格 ("+r+");;所有文件 (*)");
     if(!paths.isEmpty())addData(paths);
 }
 
@@ -345,7 +346,8 @@ void MainWindow::addData(const QStringList& files) {
             auto names=chooseSublayers(this,actual,raster);
             for(const auto& sub:names) {
                 Layer layer;
-                runTask(this,"加载 "+QFileInfo(actual).fileName(),[&]{layer=openLayer(actual,raster,sub);});
+                if(isTable(actual))layer=importTable(this,next,actual);
+                else runTask(this,"加载 "+QFileInfo(actual).fileName(),[&]{layer=openLayer(actual,raster,sub);});
                 if(layer.crs().isEmpty() && (!raster||layer.image.georeferenced)) {
                     QString pref=next.crs.isEmpty()?"4326":crsId(next.crs);
                     QString ref=requestCrs(this,next,"数据缺少坐标系",

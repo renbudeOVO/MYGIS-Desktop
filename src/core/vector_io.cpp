@@ -1,4 +1,6 @@
 #include "core/vector_io.h"
+#include "core/table.h"
+#include <QStringDecoder>
 #include "core/context.h"
 #include "core/geo.h"
 #include "core/output.h"
@@ -90,8 +92,21 @@ QString utf8Table(const QString& path, const QString& enc, QTemporaryDir& tmp) {
     if (enc.isEmpty() || enc.compare("UTF-8",Qt::CaseInsensitive)==0) return path;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) problem(file.errorString());
-    QFile out(tmp.filePath("table.csv"));
+    QFile out(tmp.filePath("table."+QFileInfo(path).suffix()));
     if (!out.open(QIODevice::WriteOnly)) problem("无法在临时目录中转换表格编码。");
+    if(enc.startsWith("UTF-16",Qt::CaseInsensitive)) {
+        QStringDecoder decoder(QStringConverter::Utf16);
+        while(!file.atEnd()) {
+            progress();
+            QByteArray raw=file.read(65536);
+            if(raw.isEmpty()||raw.size()%2!=0)problem("UTF-16 表格内容不完整。");
+            QString converted=decoder(raw);
+            auto bytes=converted.toUtf8();
+            if(decoder.hasError()||out.write(bytes)!=bytes.size())problem("UTF-16 表格转码失败。");
+        }
+        if(!out.flush())problem("无法保存临时表格。");
+        return out.fileName();
+    }
     while (!file.atEnd()) {
         progress();
         auto raw=file.readLine();
@@ -202,7 +217,11 @@ QString detectEncoding(const QString& path) {
         }
     } else if (ext=="csv" || ext=="tsv") {
         QFile table(path);
-        if (table.open(QIODevice::ReadOnly)) return likelyUtf8(table.read(1024*1024)) ? "UTF-8" : "GB18030";
+        if (table.open(QIODevice::ReadOnly)) {
+            auto raw=table.read(1024*1024);
+            if(raw.startsWith("\xff\xfe")||raw.startsWith("\xfe\xff"))return "UTF-16";
+            return likelyUtf8(raw)?"UTF-8":"GB18030";
+        }
     }
     return {};
 }
@@ -213,6 +232,55 @@ QStringList vectorLayers(const QString& path) {
     for(int i=0;i<ds->GetLayerCount();++i)
         if (auto* layer=ds->GetLayer(i)) names << QString::fromUtf8(layer->GetName());
     return names;
+}
+
+VectorData tableRows(const QString& path,const TableRead& rules,int limit) {
+    if(!isTable(path))problem("仅支持 CSV、TSV、XLSX 和 ODS 表格。");
+    auto ext=QFileInfo(path).suffix().toLower();auto input=path;
+    CPLStringList options;
+    std::unique_ptr<QTemporaryDir> temp;
+    if(ext=="csv" || ext=="tsv") {
+        temp=std::make_unique<QTemporaryDir>();
+        input=utf8Table(path,rules.encoding.isEmpty()?detectEncoding(path):rules.encoding,*temp);
+        options.SetNameValue("SEPARATOR",rules.delimiter.toUtf8());
+        options.SetNameValue("HEADERS",rules.header?"YES":"NO");
+        options.SetNameValue("KEEP_GEOM_COLUMNS","YES");
+        options.SetNameValue("AUTODETECT_TYPE","NO");
+        options.SetNameValue("EMPTY_STRING_AS_NULL","YES");
+    }else {
+        options.SetNameValue("HEADERS",rules.header?"FORCE":"DISABLE");
+        options.SetNameValue("FIELD_TYPES","STRING");
+    }
+    auto ds=open(input,options);
+    auto* table=rules.sheet.isEmpty()?ds->GetLayer(0):ds->GetLayerByName(rules.sheet.toUtf8());
+    if(!table)problem("不存在此工作表。");
+    const auto* schema=table->GetLayerDefn();
+    VectorData rows;
+    int n=schema->GetFieldCount();
+    if(n==0)problem("没有找到可用列。请检查表头和分隔符。");
+    for(int i=0;i<n;++i) {
+        auto title=QString::fromUtf8(schema->GetFieldDefn(i)->GetNameRef()).trimmed();
+        title.remove(QChar(0xfeff));
+        if(title.isEmpty())title=QString("列%1").arg(i+1);
+        rows.fields.append({uniqueField(rows.fields,title),OFTString});
+    }
+    CPLErrorReset();
+    while(OGRFeatureUniquePtr f{table->GetNextFeature()}) {
+        if(rows.features.size()%512==0)progress(-1,"读取表格数据");
+        Feature row;row.fid=rows.features.size()+1;row.values.reserve(n);
+        for(int i=0;i<n;++i) {
+            if(!f->IsFieldSetAndNotNull(i))row.values<<QVariant();
+            else {
+                auto raw=QByteArray(f->GetFieldAsString(i));
+                if(!raw.isValidUtf8())problem("表格文字编码不匹配，请切换字符编码后重试。");
+                row.values<<QString::fromUtf8(raw);
+            }
+        }
+        rows.features.append(std::move(row));
+        if(limit>0 && rows.features.size()>=limit)break;
+    }
+    if(CPLGetLastErrorType()>=CE_Failure)problem("读取表格失败。请检查文件或字符编码。",true);
+    return rows;
 }
 
 VectorData readVector(const QString& path,const ReadOptions& options) {

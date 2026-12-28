@@ -142,7 +142,7 @@ QStringList rasterExtensions() {
             "jp2","nc","hdf","h5","hdf5","grd","bt","webp"};
 }
 QStringList vectorExtensions() {
-    return {"shp","gpkg","geojson","json","csv","tsv","wkt","gml","kml","kmz","fgb",
+    return {"shp","gpkg","geojson","json","csv","tsv","xlsx","ods","wkt","gml","kml","kmz","fgb",
             "gpx","dxf","tab","mif","gdb","sqlite","geojsonl","geojsons"};
 }
 bool isVectorFile(const QString& path) {

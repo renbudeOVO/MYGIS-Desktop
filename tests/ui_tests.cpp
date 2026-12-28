@@ -313,6 +313,12 @@ void run(QApplication& app) {
     auto project=sampleProject(temp.path());auto filename=temp.filePath("青屿湾 · 练习地图.mygis");
     saveProject(project,filename);
     MainWindow window;checkMainWindow(window,filename);
+    auto points=temp.filePath("实测地名.csv");
+    write(points,"编号,名称,经度,纬度,高程\r\n0001,青云路,114.234,30.5,12.34\r\n0002,松风路,114.238,30.52,15.57\r\n0003,校门,,30.45,10\r\n");
+    plan("csv-import","添加到地图",350);
+    auto imported=importTable(&window,project,points);
+    CHECK(failure.isEmpty()&&imported.embedded&&imported.data.warnings.size()==1);
+    CHECK(imported.data.features[0].values[0].toString()=="0001");
     verifyParameters(&window,project);
     for(auto& item:catalog()) {
         if(item.id=="stats"||item.id=="batch"||item.id=="route"||item.id=="coordinates")continue;
