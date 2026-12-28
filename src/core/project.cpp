@@ -308,6 +308,13 @@ QByteArray saveProject(const Project& project,const QString& filename,std::optio
         {"view",QJsonArray{r.x(),r.y(),r.width(),r.height()}},{"layers",layers},
         {"description",project.description},{"history",QJsonArray::fromStringList(project.history)},
         {"active",project.active.toString(QUuid::WithoutBraces)}};
+    QJsonArray bookmarks;
+    for(auto& mark:project.bookmarks){
+        auto box=mark.view;
+        bookmarks.append(QJsonObject{{"name",mark.name},{"crs",mark.crs},
+            {"view",QJsonArray{box.x(),box.y(),box.width(),box.height()}}});
+    }
+    if(!bookmarks.isEmpty())json["bookmarks"]=bookmarks;
     QSaveFile target(filename);
     auto bytes=QJsonDocument(json).toJson(QJsonDocument::Compact);
     if (bytes.size()>1024LL*1024*1024) problem("工程将超过 1 GiB，请将大型结果单独导出后引用。");
@@ -350,6 +357,20 @@ Project readProject(const QString& filename,const PathMap& replacements,QByteArr
             problem("工程的地图范围无效。");
         p.view={view[0].toDouble(),view[1].toDouble(),view[2].toDouble(),view[3].toDouble()};
         if(!p.view.isValid())p.view={};
+    }
+    auto marks=json["bookmarks"].toArray();
+    QSet<QString> seen;
+    for(auto value:marks){
+        auto obj=value.toObject();auto box=obj["view"].toArray();
+        auto name=obj["name"].toString().trimmed();
+        if(name.isEmpty()||name.size()>128||seen.contains(name.toCaseFolded())||box.size()!=4)
+            problem("工程里的地图书签格式有误。");
+        for(auto n:box)if(!n.isDouble()||!std::isfinite(n.toDouble())||std::abs(n.toDouble())>1e16)
+            problem("书签的地图范围无效。");
+        Bookmark mark{name,canonicalCrs(obj["crs"].toString()),
+            {box[0].toDouble(),box[1].toDouble(),box[2].toDouble(),box[3].toDouble()}};
+        if(!mark.view.isValid())problem("书签的地图范围无效。");
+        p.bookmarks<<mark;seen<<name.toCaseFolded();
     }
     p.description=json["description"].toString();
     p.history=json["history"].toVariant().toStringList();

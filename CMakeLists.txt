@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/core/navigation.cpp
   src/core/validation.cpp
   src/analysis/polygonize.cpp
   src/analysis/merge.cpp
@@ -63,6 +64,7 @@ target_link_libraries(mygis_core PUBLIC Qt6::Core Qt6::Gui ${GDAL_LIB} ${PROJ_LI
 
 add_library(mygis_ui STATIC
   src/ui/widgets.cpp
+  src/ui/window_navigation.cpp
   src/ui/comparison.cpp
   src/ui/canvas_edit.cpp
   src/ui/registration.cpp
@@ -118,6 +120,7 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(navigation_tests)
   add_gis_test(regions_tests)
   add_gis_test(registration_tests)
   add_gis_test(quality_tests)

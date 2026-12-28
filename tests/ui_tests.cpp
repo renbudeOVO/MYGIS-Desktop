@@ -18,6 +18,7 @@
 #include <QLineEdit>
 #include <QTableView>
 #include <QTableWidget>
+#include <QInputDialog>
 #include <QAbstractButton>
 #include <QListWidget>
 #include <QPushButton>
@@ -132,6 +133,13 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     CHECK(map->rect().contains(location));
     QTest::mouseClick(map,Qt::LeftButton,{},location);
     wait(map);capture(&win,"identify");CHECK(selectedLayer(win).selected==QSet<int>{0});
+    auto* values=need(win.findChild<QTableWidget*>("inspectorValues"));
+    CHECK(values->rowCount()>=5&&values->columnCount()==2);
+    for(int i=0;i<values->rowCount();++i){
+        auto name=values->visualItemRect(values->item(i,0));
+        auto value=values->visualItemRect(values->item(i,1));
+        CHECK(name.width()>70&&value.width()>100&&name.right()<value.left());
+    }
     QTest::keyClick(map,Qt::Key_Escape);layerList->command("clear");
     click(&win,"框选");CHECK(map->currentMode()==Mode::Select);
     QTest::mousePress(map,Qt::LeftButton,{},location-QPoint(16,15));
@@ -468,6 +476,40 @@ void verifyParameters(QWidget* host,Project project) {
     CHECK(a->currentIndex()==1 && out->text()=="D:/test/自定.tif");
     CHECK(fb->value()==1 && fa->value()==.023);
 }
+void checkNavigation(const QString& file){
+    MainWindow win;win.resize(1280,800);win.show();win.start({file},false);
+    auto* canvas=win.map();wait(canvas);
+    auto* list=need(win.findChild<LayersPane*>());
+    QTimer::singleShot(80,qApp,[]{
+        auto* ask=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        if(!ask){failure="no bookmark prompt";return;}
+        ask->setTextValue("青屿湾全景");ask->accept();
+    });
+    list->command("bookmark");CHECK(win.state().bookmarks.size()==1);wait(canvas);
+    auto start=canvas->view();canvas->zoom(3);wait(canvas);auto close=canvas->view();
+    list->command("viewBack");wait(canvas);
+    CHECK(std::abs(start.width()-canvas->view().width())<.01);
+    list->command("viewNext");wait(canvas);CHECK(std::abs(close.width()-canvas->view().width())<.01);
+    plan("bookmarks","定位");
+    list->command("find");wait(canvas);CHECK(std::abs(start.width()-canvas->view().width())<.01);
+    QTimer::singleShot(80,qApp,[]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="no search";return;}
+        try{
+            auto* query=need(dialog->findChild<QLineEdit*>("searchMap"));
+            auto* hits=need(dialog->findChild<QTableWidget*>("searchResults"));
+            query->setText("北");query->setText("青屿广场");
+            CHECK(QTest::qWaitFor([&]{
+                return hits->rowCount()>0&&hits->item(0,0)&&hits->item(0,0)->text().contains("青屿广场")&&
+                    need(byText(dialog,"定位"))->isEnabled();},2300));
+            capture(dialog,"search");click(dialog,"定位");
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    list->command("find");wait(canvas);
+    CHECK(failure.isEmpty()&&selectedLayer(win).selected.size()==1);
+    CHECK(canvas->view().width()<start.width());capture(&win,"search-map");
+    list->command("save");CHECK(readProject(file).bookmarks.size()==1);win.close();
+}
 void checkConcurrentEdits(const QDir& folder){
     Project base;
     Layer stops;stops.name="车站";stops.data=points();stops.data.geometryType=wkbPoint;stops.embedded=true;
@@ -513,6 +555,8 @@ void run(QApplication& app) {
     checkConcurrentEdits(QDir(temp.path()));
     auto project=sampleProject(temp.path());auto filename=temp.filePath("青屿湾 · 练习地图.mygis");
     saveProject(project,filename);
+    auto navigation=temp.filePath("地图查找.mygis");saveProject(project,navigation);
+    checkNavigation(navigation);
     MainWindow window;checkMainWindow(window,filename);
     auto points=temp.filePath("实测地名.csv");
     write(points,"编号,名称,经度,纬度,高程\r\n0001,青云路,114.234,30.5,12.34\r\n0002,松风路,114.238,30.52,15.57\r\n0003,校门,,30.45,10\r\n");

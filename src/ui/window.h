@@ -1,5 +1,7 @@
 #pragma once
 #include "core/model.h"
+#include "core/navigation.h"
+#include <QElapsedTimer>
 #include "analysis/route.h"
 #include "ui/canvas.h"
 #include <QMainWindow>
@@ -32,6 +34,13 @@ class MainWindow final: public QMainWindow {
     QByteArray savedRevision;
     bool demo=false;
     bool viewChanged=false;
+    ViewTrail viewTrail;
+    QElapsedTimer trailClock;
+    bool walking=false;
+    void findOnMap();
+    void bookmark(int replace=-1);
+    void travel(int delta);
+    void resetTrail();
     QString recoveryFile;
     QString recoveredFrom;
     std::unique_ptr<QLockFile> sessionLock;

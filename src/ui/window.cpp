@@ -13,6 +13,9 @@
 #include <QApplication>
 #include <QBoxLayout>
 #include <QButtonGroup>
+#include <QClipboard>
+#include <QHeaderView>
+#include <QTableWidget>
 #include <QCloseEvent>
 #include <QDateTime>
 #include <QDir>
@@ -87,6 +90,8 @@ void MainWindow::setupHeader(QVBoxLayout* root) {
     recent=popup->addMenu("最近打开");
     connect(recent,&QMenu::aboutToShow,this,&MainWindow::updateRecent);
     menuActions(popup,{{},{"save","保存工程             Ctrl+S","save"},{"save","工程另存为","saveas"},{"folder","打包工程与数据","pack"},
+        {"search","查找要素与书签    Ctrl+F","find"},{"target","收藏当前位置        Ctrl+D","bookmark"},
+        {"back","上一视图          Alt+←","viewBack"},{"forward","下一视图          Alt+→","viewNext"},{},
         {"target","坐标换算与定位    Ctrl+G","coordinates"},{"target","影像配准","georef"},{"export","导出当前图层","export"},{"print","地图排版与输出","layout"},{},{"remove","退出","quit"}});
     file->setMenu(popup);file->setPopupMode(QToolButton::InstantPopup);line->addWidget(file);
     saveAction=tool("save","保存","保存工程  Ctrl+S","nav");line->addWidget(saveAction);
@@ -100,7 +105,7 @@ void MainWindow::setupHeader(QVBoxLayout* root) {
         auto* b=tool(name,caption,caption,"nav");line->addWidget(b);
         connect(b,&QToolButton::clicked,this,[this,cmd]{command(cmd);});
     };
-    action("clock","历史","history");
+    action("search","查找","find");action("clock","历史","history");
     auto* output=tool("export","导出","导出图层或排版地图","nav");
     auto* options=new QMenu(output);
     menuActions(options,{{"export","导出当前图层","export"},{"print","地图排版与输出","layout"},
@@ -242,6 +247,10 @@ void MainWindow::signalsAndKeys() {
     });
     connect(canvas,&Canvas::extentChanged,this,[this]{
         viewChanged=true;
+        if(!walking){
+            viewTrail.visit(canvas->view(),trailClock.isValid()&&trailClock.elapsed()<320);
+            trailClock.restart();
+        }
         if(!undo.isClean() && !autosave.isActive())autosave.start();
     });
     connect(canvas,&Canvas::drawError,this,[this](const QString& msg){
@@ -286,6 +295,7 @@ void MainWindow::signalsAndKeys() {
         connect(shortcut,&QShortcut::activated,this,[this,code]{command(code);});
     };
     bind("Ctrl+O","open");bind("Ctrl+I","import");bind("Ctrl+N","new");
+    bind("Ctrl+F","find");bind("Ctrl+D","bookmark");bind("Alt+Left","viewBack");bind("Alt+Right","viewNext");
     bind("Ctrl+G","coordinates");bind("Ctrl+S","save");bind("Ctrl+Shift+S","saveas");bind("Ctrl+P","layout");bind("Ctrl+E","export");
     bind("Ctrl+Z","undo");bind("Ctrl+Y","redo");bind("Ctrl+Shift+Z","redo");
     bind("Ctrl+K","tools");bind("F6","table");bind("F1","help");bind("Del","delete");
@@ -335,10 +345,13 @@ void MainWindow::commit(Project next,const QString& label,int merge,bool changeV
 void MainWindow::restore(const Project& next,bool changeView) {
     auto view=project.view;
     bool changeTarget=project.active!=next.active;
+    bool newReference=project.crs!=next.crs||project.layers.isEmpty()||next.layers.isEmpty();
     project=next;
     if (!changeView && view.isValid())project.view=view;
     if(changeTarget || project.layers.isEmpty())setMode(Mode::Explore);
     refresh(changeView);
+    if(newReference)resetTrail();
+    else if(changeView){viewTrail.visit(canvas->view());trailClock.invalidate();}
 }
 void MainWindow::changeLayer(const QString& label,const std::function<void(Layer&)>& mutate,int merge) {
     auto i=activeRow();
@@ -426,21 +439,39 @@ void MainWindow::showValues(const QString& name,const QVector<QPair<QString,QStr
     header->addWidget(label);header->addStretch();
     auto* close=tool("remove",{},"关闭");header->addWidget(close);body->addLayout(header);
     connect(close,&QToolButton::clicked,inspector,&QWidget::hide);
-    auto* scroll=new QScrollArea;scroll->setFrameShape(QFrame::NoFrame);scroll->setWidgetResizable(true);
-    auto* list=panel();auto* form=column(list,1,5);
-    for(const auto& item:rows) {
-        auto* line=row();
-        auto* key=text(item.first,"muted",true);
-        key->setFixedWidth(86);
-        key->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        key->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-        auto* value=text(item.second,"",true);value->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-        value->setToolTip(item.second);value->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        line->addWidget(key,0,Qt::AlignTop);line->addWidget(value,1,Qt::AlignTop);form->addLayout(line);
+    auto* grid=new QTableWidget(int(rows.size()),2);grid->setObjectName("inspectorValues");
+    grid->horizontalHeader()->hide();grid->verticalHeader()->hide();
+    grid->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Fixed);
+    grid->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);
+    grid->setColumnWidth(0,99);grid->setShowGrid(false);
+    grid->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    grid->setSelectionMode(QAbstractItemView::SingleSelection);
+    grid->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    grid->setWordWrap(true);grid->setAlternatingRowColors(true);
+    grid->setToolTip("单击后可按 Ctrl+C 复制一个单元格。");
+    int widest=0;
+    for(int i=0;i<rows.size();++i){
+        auto* key=new QTableWidgetItem(rows[i].first);
+        auto* value=new QTableWidgetItem(rows[i].second);
+        key->setForeground(QColor("#526a75"));
+        key->setToolTip(rows[i].first.toHtmlEscaped());
+        value->setToolTip(rows[i].second.toHtmlEscaped());
+        grid->setItem(i,0,key);grid->setItem(i,1,value);
+        widest=std::max(widest,grid->fontMetrics().horizontalAdvance(rows[i].first.left(20)));
     }
-    form->addStretch();scroll->setWidget(list);body->addWidget(scroll);
-    inspector->setProperty("naturalHeight",int(85+rows.size()*29));
-    inspector->show();updateFloating();
+    grid->setColumnWidth(0,std::clamp(widest+19,82,109));
+    grid->verticalHeader()->setMinimumSectionSize(29);
+    grid->verticalHeader()->setMaximumSectionSize(120);
+    grid->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    body->addWidget(grid,1);
+    auto* copy=button("复制全部属性");body->addWidget(copy);
+    connect(copy,&QPushButton::clicked,this,[this,name,rows]{
+        QStringList lines{name};
+        for(auto& item:rows)lines<<item.first+"    "+item.second;
+        QApplication::clipboard()->setText(lines.join("\n"));notify("已复制当前内容。");
+    });
+    inspector->setProperty("naturalHeight",int(120+rows.size()*31));
+    notification->hide();inspector->show();updateFloating();
 }
 bool MainWindow::eventFilter(QObject* obj,QEvent* e) {
     if(obj==canvas && e->type()==QEvent::Resize)updateFloating();
@@ -488,6 +519,10 @@ void MainWindow::command(const QString& action) {
         if(action=="undo"){undo.undo();return;}
         if(action=="redo"){undo.redo();return;}
         if(action=="georef"){georeference();return;}
+        if(action=="find"){findOnMap();return;}
+        if(action=="bookmark"){bookmark();return;}
+        if(action=="viewBack"){travel(-1);return;}
+        if(action=="viewNext"){travel(1);return;}
         if(action=="coordinates"){coordinates();return;}
         if(action=="crs"){mapCrs();return;}
         if(action=="tools"){showTools(true);tools->focusSearch();return;}

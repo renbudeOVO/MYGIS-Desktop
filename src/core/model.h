@@ -90,6 +90,10 @@ struct Layer {
     QString crs() const { return raster ? image.crs : data.crs; }
 };
 using Layers = QVector<Layer>;
+struct Bookmark {
+    QString name,crs;
+    QRectF view;
+};
 struct Project {
     QString crs;
     QRectF view;
@@ -97,6 +101,7 @@ struct Project {
     QString description;
     QStringList history;
     QUuid active;
+    QVector<Bookmark> bookmarks;
     QStringList sourceWarnings; // transient notices for an opened project
 };
 }

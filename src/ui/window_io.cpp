@@ -134,7 +134,7 @@ void MainWindow::newProject(bool sample) {
     if(sample&&!tryTask(this,"准备练习地图",[&]{next=sampleProject(dir);}))return;
     clearDraft();undo.clear();filename.clear();savedRevision.clear();project=std::move(next);
     demo=sample;viewChanged=false;
-    setMode(Mode::Explore);refresh(true);
+    setMode(Mode::Explore);refresh(true);resetTrail();
     if(sample)hint("练习地图   ·   点击站点查看属性。首次添加自己的数据会自动新建工程。");
 }
 bool MainWindow::approveReplace() {
@@ -205,7 +205,7 @@ bool MainWindow::load(const QString& path,bool recovery) {
     if(!recovery)recordRecent(path);
     else recoveredFrom=path;
     if(recovery||legacy||!replacements.isEmpty()||!project.sourceWarnings.isEmpty())undo.resetClean();
-    setMode(Mode::Explore);refresh(true);viewChanged=false;
+    setMode(Mode::Explore);refresh(true);resetTrail();viewChanged=false;
     if(recovery)notify("已恢复上次工作。请用 Ctrl+S 另存工程。",7000);
     else if(legacy)notify("已导入旧版工程。保存时会生成新的 .mygis 文件。");
     else if(!replacements.isEmpty())notify("数据位置已修复，保存工程后生效。");
@@ -271,6 +271,7 @@ void MainWindow::pack() {
     auto* all=new QCheckBox(QString("包含 %1 个隐藏图层").arg(hidden));all->setChecked(true);all->setVisible(hidden>0);
     auto* history=new QCheckBox("附带操作历史（可能包含数据名称和坐标）");
     history->setEnabled(!project.history.isEmpty());body->addWidget(all);body->addWidget(history);
+    auto* marks=new QCheckBox("包含地图书签和收藏位置");marks->setChecked(true);marks->setVisible(!project.bookmarks.isEmpty());body->addWidget(marks);
     auto* open=new QCheckBox("保存后打开文件夹");open->setChecked(true);open->setObjectName("openPackage");body->addWidget(open);
     body->addWidget(text("会复制所含图层的全部要素。分享前请检查属性中的私人信息和数据授权。","muted",true));
     auto* foot=row();foot->addStretch();auto* cancel=button("取消");auto* go=button("开始打包","save","primary");
@@ -291,6 +292,7 @@ void MainWindow::pack() {
             if(QFileInfo::exists(dest))problem("这里已有同名文件或文件夹。请换一个名称。");
             PackOptions opts{all->isChecked(),history->isChecked()};
             auto snapshot=project;snapshot.view=canvas->view();
+            if(!marks->isChecked())snapshot.bookmarks.clear();
             QString saved;
             if(!tryTask(&dialog,"打包并验证工程",[&]{saved=packProject(snapshot,dest,opts);}))return;
             dialog.accept();
