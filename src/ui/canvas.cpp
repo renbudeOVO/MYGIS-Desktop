@@ -96,9 +96,15 @@ Canvas::Canvas(Project& p,QWidget* parent) : QWidget(parent),project(p) {
     setMinimumSize(240,180);setObjectName("mapCanvas");
     setAttribute(Qt::WA_OpaquePaintEvent);
     debounce.setSingleShot(true);
+    drawNotice.setSingleShot(true);drawNotice.setInterval(320);
+    connect(&drawNotice,&QTimer::timeout,this,[this]{
+        if(!idle()){showDrawing=true;update();}
+    });
     connect(&debounce,&QTimer::timeout,this,&Canvas::beginDraw);
     connect(&worker,&QFutureWatcher<Frame>::finished,this,[this] {
+        awaitingFrame=false;
         if (wanted!=started) {if(!debounce.isActive()) debounce.start(0);return;}
+        drawNotice.stop();showDrawing=false;
         auto next=worker.result();
         if (!next.image.isNull()) frame=std::move(next);
         else {frame.image={};frame.cache.clear();frame.errors=next.errors;}
@@ -144,15 +150,18 @@ void Canvas::redraw(bool immediate) {
     debounce.start(immediate?0:65);update();
 }
 void Canvas::beginDraw() {
-    if(worker.isRunning()) return;
+    if(awaitingFrame)return;
     started=wanted;
     if (project.layers.isEmpty()) {
+        drawNotice.stop();showDrawing=false;
         frame={};compass->hide();emit scaleChanged(0);emit drawError({});update();return;
     }
     const double dpr=devicePixelRatioF();
     RenderOptions options{size()*dpr,dpr};
     Project scene=project;scene.view=view();
     cancel=std::make_shared<Task>();
+    awaitingFrame=true;
+    if(!showDrawing&&!drawNotice.isActive())drawNotice.start();
     worker.setFuture(QtConcurrent::run([scene,options,cache=frame.cache,ctx=cancel]() {
         TaskScope task(ctx.get());
         try { return mygis::render(scene,options,cache); }
@@ -263,6 +272,13 @@ void Canvas::paintEvent(QPaintEvent*) {
         }
     }
     paintSnap(p);
+    if(showDrawing){
+        const QString hint=frame.image.isNull()?"正在绘制地图…":"正在更新地图…";
+        int w=p.fontMetrics().horizontalAdvance(hint)+22;
+        QRect area(width()-w-13,height()-40,w,27);
+        p.setPen(Qt::NoPen);p.setBrush(QColor(23,60,68,225));p.drawRoundedRect(area,6,6);
+        p.setPen(Qt::white);p.drawText(area,Qt::AlignCenter,hint);
+    }
 }
 
 

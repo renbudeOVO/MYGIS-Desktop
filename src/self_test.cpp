@@ -4,6 +4,8 @@
 #include "core/project.h"
 #include "core/vector_io.h"
 #include "analysis/operation.h"
+#include "analysis/selection.h"
+#include "analysis/vector.h"
 #include "map/layout.h"
 #include "ui/window.h"
 #include <gdal_priv.h>
@@ -66,6 +68,17 @@ int selfTest(QApplication& app,const QString& report) {
         auto count=execute(p,far).layer.data.features.size();
         status["parcelsBeyond500m"]=count;
         if(count!=553)problem("服务距离自检不符。");
+        auto transfers=filterByAttributes(stops.data,{{2,Comparison::Greater,"1700"},{3,Comparison::Equal,"是"}},true);
+        if(transfers.size()!=2)problem("按属性选择自检不符。");
+        status["transferMatches"]=transfers.size();
+        const auto locations=analyzeVector("surface",parcels.data);
+        RouteOptions settings;settings.snapRadius=150;
+        const auto service=serviceNetwork(get("城市道路").data,stops.data,500,true,settings,&locations);
+        if(service.attached!=34||service.within!=149)problem("多源路网分析自检不符。");
+        status["networkWithin500m"]=service.within;
+        auto stationKml=folder.filePath("公交站.kml");
+        exportVector(stops.data,stationKml);
+        if(readVector(stationKml).features.size()!=stops.data.features.size())problem("KML 回读有误。");
         QVector<QPointF> points;
         for(const auto& f:stops.data.features) {
             auto station=f.geom->toPoint();points.append({station->getX(),station->getY()});

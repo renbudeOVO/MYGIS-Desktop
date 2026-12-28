@@ -20,7 +20,9 @@ class Canvas : public QWidget {
     Frame frame;
     QFutureWatcher<Frame> worker;
     TaskPtr cancel;
-    QTimer debounce;
+    QTimer debounce,drawNotice;
+    // Qt may finish the future before it delivers finished() to this widget.
+    bool awaitingFrame=false,showDrawing=false;
     quint64 wanted=0,started=0;
     Mode mode=Mode::Explore;
     QPointF anchor,mouse;
@@ -62,7 +64,7 @@ public:
     void zoom(double factor);
     void setMode(Mode tool);
     Mode currentMode() const {return mode;}
-    bool idle() const {return !worker.isRunning() && !debounce.isActive() && wanted==started;}
+    bool idle() const {return !awaitingFrame && !debounce.isActive() && wanted==started;}
     const Frame& currentFrame() const {return frame;}
     QRectF view() const;
     void clearSketch();
