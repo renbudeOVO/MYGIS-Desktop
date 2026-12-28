@@ -44,7 +44,7 @@ void MainWindow::beginDraw(Mode mode) {
         QComboBox* ref=nullptr;
         if(empty) {
             box->addWidget(text("坐标系","label"));
-            ref=spatialReferences(project,next.crs.isEmpty()?"4326":crsId(next.crs));box->addWidget(ref);
+            ref=spatialReferences(project,next.crs.isEmpty()?"4326":crsId(next.crs));box->addWidget(withReferenceSearch(ref));
         } else box->addWidget(text("使用当前地图的坐标系  ·  "+crsId(project.crs),"muted"));
         box->addWidget(text("新图层随工程保存。可在属性表里添加字段，完成后可独立导出。","muted",true));
         auto* actions=row();box->addLayout(actions);

@@ -230,7 +230,7 @@ void ToolDialog::createOptions() {
     if (id=="rproject" || id=="reproject") {
         group("目标坐标系");
         crs=spatialReferences(project);
-        form->addRow(crs);form->addRow(text("可直接输入 EPSG 编号，例如 4326。","muted"));
+        form->addRow(withReferenceSearch(crs));form->addRow(text("可直接输入 EPSG 编号，或搜索名称、中央经线与分带。","muted",true));
     }
     if(QStringList{"rproject","align","resample","mosaic"}.contains(id)) {
         if (id!="rproject") group("网格设置");

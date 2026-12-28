@@ -105,6 +105,7 @@ class MainWindow final: public QMainWindow {
     void exportData();
     void exportMap();
     void mapCrs();
+    void coordinates();
     void assignCrs();
     void encoding();
     void info();

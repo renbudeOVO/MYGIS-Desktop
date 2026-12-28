@@ -184,6 +184,36 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     plan("batch");layerList->command("batch");
     plan("history");layerList->command("history");
     plan("convert");tools->open("convert");
+    QTimer::singleShot(100,qApp,[] {
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="missing coordinates";return;}
+        try {
+            auto* from=need(dialog->findChild<QComboBox*>("inputCRS"));
+            auto* to=need(dialog->findChild<QComboBox*>("outputCRS"));
+            setReferenceCode(from,"4490");
+            setReferenceCode(to,"4547");
+            need(dialog->findChild<QLineEdit*>("inputX"))->setText("114°00′00″E");
+            need(dialog->findChild<QLineEdit*>("inputY"))->setText("30");
+            click(dialog,"换算");
+            CHECK(need(dialog->findChild<QLabel*>("coordinatesResult"))->text().contains("500000.0000"));
+            capture(dialog,"coordinates");
+            QTimer::singleShot(150,qApp,[] {
+                auto* search=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!search){failure="missing CRS browser";return;}
+                try{
+                    auto* q=need(search->findChild<QLineEdit*>("referenceSearch"));q->setText("CGCS2000 三度带 114");
+                    capture(search,"crs");search->reject();
+                }catch(const std::exception& e){failure=e.what();search->reject();}
+            });
+            click(dialog,"查找");
+            click(dialog,"反向换算");
+            CHECK(targetReference(from)=="4547"&&targetReference(to)=="4490");
+            click(dialog,"定位并标点");
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    tools->open("coordinates");wait(map);
+    CHECK(failure.isEmpty() && selectedLayer(win).name.startsWith("坐标定位"));
+    layerList->command("undo");wait(map);
     CHECK(failure.isEmpty());
     layerList->activate(activeId);
     win.resize(1440,900);wait(map);
@@ -256,7 +286,7 @@ void run(QApplication& app) {
     MainWindow window;checkMainWindow(window,filename);
     verifyParameters(&window,project);
     for(auto& item:catalog()) {
-        if(item.id=="stats"||item.id=="batch"||item.id=="route")continue;
+        if(item.id=="stats"||item.id=="batch"||item.id=="route"||item.id=="coordinates")continue;
         ToolDialog dialog(&window,project,item.id);
         CHECK(!dialog.windowTitle().isEmpty()&&byText(&dialog,"运行并添加"));
     }

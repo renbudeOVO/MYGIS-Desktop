@@ -12,6 +12,8 @@ class QVBoxLayout;
 namespace mygis {
 QString outputFolder();
 QComboBox* spatialReferences(const Project& project,QString preferred="4326");
+QWidget* withReferenceSearch(QComboBox* box);
+void setReferenceCode(QComboBox* box,QString code);
 QString targetReference(const QComboBox* box);
 class ToolDialog final : public QDialog {
     const Project& project;

@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/core/references.cpp
   src/analysis/route.cpp
   src/analysis/raster_convert.cpp
   src/map/layout.cpp
@@ -50,6 +51,7 @@ target_link_libraries(mygis_core PUBLIC Qt6::Core Qt6::Gui ${GDAL_LIB} ${PROJ_LI
 
 add_library(mygis_ui STATIC
   src/ui/widgets.cpp
+  src/ui/references.cpp
   src/ui/window_route.cpp
   src/ui/guide.cpp
   src/ui/layout_dialog.cpp
@@ -96,6 +98,7 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(reference_tests)
   add_gis_test(route_tests)
   add_gis_test(integrity_tests)
   add_gis_test(assignment_tests)

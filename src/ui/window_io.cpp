@@ -50,7 +50,7 @@ QString requestCrs(QWidget* parent,const Project& p,const QString& title,const Q
     auto* body=column(&dialog,20,14);
     body->addWidget(text(title,"heading"));
     auto* explanation=text(note,"muted",true);explanation->setMinimumWidth(380);body->addWidget(explanation);
-    auto* combo=spatialReferences(p,pref);body->addWidget(combo);
+    auto* combo=spatialReferences(p,pref);body->addWidget(withReferenceSearch(combo));
     body->addWidget(text("可直接输入 EPSG 编号，例如 4490。","muted"));
     auto* choices=row();
     auto* cancel=button("取消");choices->addWidget(cancel);choices->addStretch();

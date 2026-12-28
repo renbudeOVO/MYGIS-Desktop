@@ -98,6 +98,7 @@ const QVector<ToolSpec>& catalog() {
             "输入点位于栅格外或无效值区时，结果属性为空。"},
         {"rasterize","矢量转栅格","按参考影像网格填充几何和属性","grid",Bridge,"rasterize 栅格化",
             "未选字段时为有要素的像元赋值 1，其余为 NoData。重叠要素的值以后写入者为准。"},
+        {"coordinates","坐标换算与定位","经纬度、度分秒与投影坐标互转","target",Workflow,"地理坐标 投影 坐标系 EPSG 定位 经纬度 查找 坐标转换 UTM 高斯"},
         {"batch","批量转换","多个文件一次选好，逐个导出","swap",Workflow,"批处理 格式批量 影像 矢量"}
     };
     return tools;
@@ -197,7 +198,7 @@ void Toolbox::rebuild() {
     };
     if(q.isEmpty() && group==0) {
         header("常用分析");
-        for(auto id:{"farther","buffer","route","clip","geometry"}) entry(spec(id));
+        for(auto id:{"farther","buffer","route","clip","geometry","coordinates"}) entry(spec(id));
         header("遥感与转换");
         for(auto id:{"convert","stack","rclip","ndvi","formula","batch"}) entry(spec(id));
     } else {

@@ -87,7 +87,7 @@ void MainWindow::setupHeader(QVBoxLayout* root) {
     recent=popup->addMenu("最近打开");
     connect(recent,&QMenu::aboutToShow,this,&MainWindow::updateRecent);
     menuActions(popup,{{},{"save","保存工程             Ctrl+S","save"},{"save","工程另存为","saveas"},
-        {"export","导出当前图层","export"},{"print","地图排版与输出","layout"},{},{"remove","退出","quit"}});
+        {"target","坐标换算与定位    Ctrl+G","coordinates"},{"export","导出当前图层","export"},{"print","地图排版与输出","layout"},{},{"remove","退出","quit"}});
     file->setMenu(popup);file->setPopupMode(QToolButton::InstantPopup);line->addWidget(file);
     saveAction=tool("save","保存","保存工程  Ctrl+S","nav");line->addWidget(saveAction);
     connect(saveAction,&QToolButton::clicked,this,[this]{command("save");});
@@ -276,7 +276,7 @@ void MainWindow::signalsAndKeys() {
         connect(shortcut,&QShortcut::activated,this,[this,code]{command(code);});
     };
     bind("Ctrl+O","open");bind("Ctrl+I","import");bind("Ctrl+N","new");
-    bind("Ctrl+S","save");bind("Ctrl+Shift+S","saveas");bind("Ctrl+P","layout");bind("Ctrl+E","export");
+    bind("Ctrl+G","coordinates");bind("Ctrl+S","save");bind("Ctrl+Shift+S","saveas");bind("Ctrl+P","layout");bind("Ctrl+E","export");
     bind("Ctrl+Z","undo");bind("Ctrl+Y","redo");bind("Ctrl+Shift+Z","redo");
     bind("Ctrl+K","tools");bind("F6","table");bind("F1","help");bind("Del","delete");
     bind("Ctrl+Shift+A","clear");bind("Ctrl+J","zoomSelection");bind("F2","rename");
@@ -475,6 +475,7 @@ void MainWindow::command(const QString& action) {
         if(action=="help"){help();return;}
         if(action=="undo"){undo.undo();return;}
         if(action=="redo"){undo.redo();return;}
+        if(action=="coordinates"){coordinates();return;}
         if(action=="crs"){mapCrs();return;}
         if(action=="tools"){showTools(true);tools->focusSearch();return;}
         if(action=="batch"){batchConvert(this);return;}
