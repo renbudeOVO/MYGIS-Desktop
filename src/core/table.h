@@ -5,6 +5,7 @@ struct TableRead {
     QString sheet,encoding;
     QString delimiter="AUTO";
     bool header=true;
+    bool readSchema=false;
 };
 struct TableMapping {
     QString crs;

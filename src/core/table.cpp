@@ -68,6 +68,7 @@ bool isTable(const QString& path) {
 }
 TableMapping suggestedMapping(const VectorData& data) {
     TableMapping result;
+    result.crs=data.crs;
     for(int i=0;i<data.fields.size();++i) {
         QString n=data.fields[i].name.trimmed().toLower();
         if(QStringList{"wkt","geometry","geom","geom_wkt","几何","几何文本"}.contains(n))result.wkt=i;

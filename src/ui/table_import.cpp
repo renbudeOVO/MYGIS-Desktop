@@ -9,6 +9,7 @@
 #include "core/vector_io.h"
 #include <QCheckBox>
 #include <QDialog>
+#include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHeaderView>
@@ -68,17 +69,21 @@ Layer importTable(QWidget* host,const Project& project,const QString& file,bool*
     pair->addWidget(text("纬度 / Y"));pair->addWidget(y,1);
     form->addRow("坐标列",coord);form->addRow("几何列",wkt);
     auto* crs=spatialReferences(project);
+    QString originalCrs,originalLabel;
     auto* reference=withReferenceSearch(crs);
     form->addRow("原始坐标系",reference);
     if(lookup) {form->setRowVisible(mode,false);form->setRowVisible(reference,false);}
-    auto* numbers=new QCheckBox("自动识别数值列，保留带前导零的编号");numbers->setChecked(true);
+    const QFileInfo input(file);
+    const bool declared=ext=="csv"&&!lookup&&input.dir().exists(input.completeBaseName()+".csvt");
+    auto* numbers=new QCheckBox(declared?"使用配套 .csvt 中的字段类型，保留文本编号":"自动识别数值列，保留带前导零的编号");
+    numbers->setChecked(true);
     form->addRow({},numbers);
     layout->addWidget(text(lookup?"连接表不需要坐标列。请核对标题行、编码和编号格式。匹配字段会按原始文本读取。":"请按数据说明确认坐标系。未能定位的记录保留在属性表。导入的副本随工程保存，原表不会被改写。","muted",true));
     auto* foot=row();foot->addStretch();auto* no=button("取消");auto* ok=button(lookup?"用作连接表":"添加到地图","plus","primary");
     foot->addWidget(no);foot->addWidget(ok);layout->addLayout(foot);
     auto formatChanged=[&]{form->setRowVisible(coord,!lookup&&mode->currentIndex()==0);form->setRowVisible(wkt,!lookup&&mode->currentIndex()!=0);};
     QObject::connect(mode,&QComboBox::currentIndexChanged,&dialog,formatChanged);
-    auto settings=[&]{return TableRead{sheet->currentText(),encoding->currentText(),delimiter->currentData().toString(),header->isChecked()};};
+    auto settings=[&]{return TableRead{sheet->currentText(),encoding->currentText(),delimiter->currentData().toString(),header->isChecked(),declared&&numbers->isChecked()};};
     auto update=[&] {
         preview->clear();preview->setRowCount(0);ok->setEnabled(false);
         for(auto* target:{x,y,wkt})target->clear();
@@ -86,6 +91,13 @@ Layer importTable(QWidget* host,const Project& project,const QString& file,bool*
             auto opts=settings();VectorData rows;
             runTask(&dialog,"预览前 12 条记录",[&]{rows=tableRows(file,opts,12);});
             auto map=suggestedMapping(rows);
+            if(!lookup&&!map.crs.isEmpty()&&originalCrs.isEmpty()){
+                originalCrs=map.crs;
+                originalLabel="数据自带  ·  "+crsId(originalCrs)+"  "+crsName(originalCrs);
+                crs->insertItem(0,originalLabel,"source");crs->setCurrentIndex(0);
+                crs->setEditText(originalLabel);
+                crs->lineEdit()->setCursorPosition(0);
+            }
             QStringList labels;
             for(int i=0;i<rows.fields.size();++i) {
                 const auto& name=rows.fields[i].name;labels<<name;
@@ -112,10 +124,10 @@ Layer importTable(QWidget* host,const Project& project,const QString& file,bool*
     Layer layer;
     QObject::connect(ok,&QPushButton::clicked,&dialog,[&] {
         guard(&dialog,[&]{
-            TableMapping mapping;mapping.inferNumbers=numbers->isChecked();
+            TableMapping mapping;mapping.inferNumbers=!declared&&numbers->isChecked();
             if(mode->currentIndex()==1)mapping.wkt=wkt->currentIndex();
             else {mapping.x=x->currentIndex();mapping.y=y->currentIndex();}
-            if(!lookup)mapping.crs=targetReference(crs);
+            if(!lookup)mapping.crs=!originalCrs.isEmpty()&&crs->currentText()==originalLabel?originalCrs:targetReference(crs);
             auto opts=settings();
             if(!tryTask(&dialog,lookup?"读取连接表":"定位表格记录",[&] {
                 layer.data=tableRows(file,opts);

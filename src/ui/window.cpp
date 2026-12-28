@@ -108,8 +108,8 @@ void MainWindow::setupHeader(QVBoxLayout* root) {
     action("search","查找","find");action("clock","历史","history");
     auto* output=tool("export","导出","导出图层或排版地图","nav");
     auto* options=new QMenu(output);
-    menuActions(options,{{"export","导出当前图层","export"},{"print","地图排版与输出","layout"},
-                          {"swap","批量格式转换","batch"}});
+    menuActions(options,{{"export","导出当前图层","export"},{"layers","多个矢量图层存入 GeoPackage","multiExport"},
+                          {"print","地图排版与输出","layout"},{"swap","批量格式转换","batch"}});
     output->setPopupMode(QToolButton::InstantPopup);output->setMenu(options);line->addWidget(output);
     action("help","帮助","help");
     root->addWidget(header);
@@ -549,6 +549,11 @@ void MainWindow::command(const QString& action) {
         if(action=="assign"){assignCrs();return;}
         if(action=="encoding"){encoding();return;}
         if(action=="export"){exportData();return;}
+        if(action=="multiExport"){
+            const auto path=vectorExportDialog(this,project,nullptr);
+            if(!path.isEmpty())notify("多个图层已保存到 "+path,6500);
+            return;
+        }
         if(action=="layout"){exportMap();return;}
         if(action=="append"){beginDraw(Mode::Explore);return;}
         if(action=="vertex"){beginDraw(Mode::Vertex);return;}

@@ -9,6 +9,7 @@ bool editStyle(QWidget* host,Layer& layer);
 void layerInfo(QWidget* host,const Layer& layer);
 void statistics(QWidget* host,const Layer& layer);
 std::optional<Layer> profileDialog(QWidget* parent,const Project& project);
+QString vectorExportDialog(QWidget* host,const Project& scene,const Layer* active);
 void compareLayers(QWidget* parent,const Project& scene);
 void exportLayout(QWidget* host,const Project& project,const QString& name);
 void guide(QWidget* host);

@@ -485,28 +485,8 @@ void MainWindow::encoding() {
 void MainWindow::exportData() {
     const auto* l=active();if(!l)return;
     if(l->raster){process("convert");return;}
-    bool subsetOnly=false;
-    if(!l->selected.isEmpty()) {
-        QMessageBox msg(this);msg.setWindowTitle("要导出哪些要素？");
-        msg.setTextFormat(Qt::PlainText);msg.setText(l->name);
-        auto* some=msg.addButton(QString("仅选中 %1 条").arg(l->selected.size()),QMessageBox::AcceptRole);
-        auto* all=msg.addButton(QString("全部 %1 条").arg(l->data.features.size()),QMessageBox::ActionRole);
-        msg.addButton("取消",QMessageBox::RejectRole);msg.setDefaultButton(some);msg.exec();
-        subsetOnly=msg.clickedButton()==some;
-        if(!subsetOnly&&msg.clickedButton()!=all)return;
-    }
-    auto dir=outputFolder();QDir().mkpath(dir);
-    auto suggestion=suggestFile(l->name+(subsetOnly?"_选中":""),"gpkg",dir);
-    auto path=newFile(this,"导出矢量图层",suggestion,
-        "GeoPackage 推荐 (*.gpkg);;Shapefile (*.shp);;GeoJSON (*.geojson);;表格与 WKT (*.csv);;KML (*.kml);;FlatGeobuf (*.fgb)");
-    if(path.isEmpty())return;
-    auto outputData=subsetOnly?subset(l->data,l->selected):l->data;
-    auto notes=exportWarnings(outputData,QFileInfo(path).suffix().toLower());
-    if(!notes.isEmpty()&&!confirm(this,"导出前确认",notes.join("\n"),"继续导出"))return;
-    if(tryTask(this,"导出 "+l->name,[&]{exportVector(outputData,path);})) {
-        QSettings().setValue("results",QFileInfo(path).absolutePath());
-        notify(QString("已导出 %1 条要素\n").arg(outputData.features.size())+QDir::toNativeSeparators(path),6500);
-    }
+    const auto path=vectorExportDialog(this,project,l);
+    if(!path.isEmpty())notify("导出完成\n"+QDir::toNativeSeparators(path),6500);
 }
 void MainWindow::exportMap() {
     Project scene=project;scene.view=canvas->view();

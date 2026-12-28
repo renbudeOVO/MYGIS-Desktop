@@ -61,35 +61,6 @@ QVariant valueOf(const OGRFeature& f, int i, const Field& field) {
     }
 }
 
-void setValue(OGRFeature& feature, int index, const Field& f, const QVariant& v) {
-    if (!v.isValid() || v.isNull()) { feature.SetFieldNull(index); return; }
-    switch (f.type) {
-    case OFTInteger: feature.SetField(index, v.toInt()); break;
-    case OFTInteger64: feature.SetField(index, GIntBig(v.toLongLong())); break;
-    case OFTReal: feature.SetField(index, v.toDouble()); break;
-    case OFTBinary: {
-        const auto bytes=v.toByteArray();
-        feature.SetField(index, int(bytes.size()), static_cast<const void*>(bytes.constData()));
-        break;
-    }
-    default: feature.SetField(index,v.toString().toUtf8().constData()); break;
-    }
-}
-
-// Shapefile fields are limited to ten bytes. Do not split a UTF-8 code point.
-QString dbfName(QString name,const QSet<QString>& used) {
-    if (name.isEmpty()) name="field";
-    for (int i=1; ; ++i) {
-        const QString suffix=i==1 ? QString{} : "_"+QString::number(i);
-        auto stem=name;
-        while (stem.toUtf8().size()+suffix.size()>10) {
-            if (stem.size()>1 && stem.back().isLowSurrogate()) stem.chop(2);
-            else stem.chop(1);
-        }
-        if (!used.contains((stem+suffix).toCaseFolded())) return stem+suffix;
-    }
-}
-
 QString utf8Table(const QString& path, const QString& enc, QTemporaryDir& tmp) {
     if (enc.isEmpty() || enc.compare("UTF-8",Qt::CaseInsensitive)==0) return path;
     QFile file(path);
@@ -258,26 +229,43 @@ VectorData tableRows(const QString& path,const TableRead& rules,int limit) {
     if(!table)problem("不存在此工作表。");
     const auto* schema=table->GetLayerDefn();
     VectorData rows;
+    if(const auto* sr=table->GetSpatialRef();sr&&!sr->IsEmpty()&&(sr->IsProjected()||sr->IsGeographic()))
+        rows.crs=asWkt(*sr);
+    if(rows.crs.isEmpty()&&(ext=="csv"||ext=="tsv")) {
+        QFile prj(sibling(path,"prj"));
+        if(prj.size()>0&&prj.size()<1024*1024&&prj.open(QIODevice::ReadOnly)){
+            OGRSpatialReference sr;
+            if(sr.importFromWkt(prj.readAll().constData())==OGRERR_NONE&&(sr.IsProjected()||sr.IsGeographic())){
+                sr.AutoIdentifyEPSG();
+                rows.crs=asWkt(sr);
+            }
+        }
+    }
     int n=schema->GetFieldCount();
     if(n==0)problem("没有找到可用列。请检查表头和分隔符。");
     for(int i=0;i<n;++i) {
         auto title=QString::fromUtf8(schema->GetFieldDefn(i)->GetNameRef()).trimmed();
         title.remove(QChar(0xfeff));
         if(title.isEmpty())title=QString("列%1").arg(i+1);
-        rows.fields.append({uniqueField(rows.fields,title),OFTString});
+        auto type=rules.readSchema?schema->GetFieldDefn(i)->GetType():OFTString;
+        if(!supportedFieldType(type))type=OFTString;
+        rows.fields.append({uniqueField(rows.fields,title),type});
     }
     CPLErrorReset();
+    LayerBudget budget;
     while(OGRFeatureUniquePtr f{table->GetNextFeature()}) {
         if(rows.features.size()%512==0)progress(-1,"读取表格数据");
         Feature row;row.fid=rows.features.size()+1;row.values.reserve(n);
         for(int i=0;i<n;++i) {
             if(!f->IsFieldSetAndNotNull(i))row.values<<QVariant();
+            else if(rows.fields[i].type!=OFTString)row.values.append(valueOf(*f,i,rows.fields[i]));
             else {
                 auto raw=QByteArray(f->GetFieldAsString(i));
                 if(!raw.isValidUtf8())problem("表格文字编码不匹配，请切换字符编码后重试。");
                 row.values<<QString::fromUtf8(raw);
             }
         }
+        budget.add(row);
         rows.features.append(std::move(row));
         if(limit>0 && rows.features.size()>=limit)break;
     }
@@ -380,108 +368,4 @@ OGRwkbGeometryType inferredGeometry(const VectorData& data) {
     return unified;
 }
 
-QStringList exportWarnings(const VectorData& data, const QString& extension) {
-    QStringList notes;
-    if (extension=="shp") {
-        QSet<QString> used;
-        for (const auto& f:data.fields) {
-            auto shortName=dbfName(f.name,used);
-            used.insert(shortName.toCaseFolded());
-            if (shortName!=f.name) notes << f.name+" → "+shortName;
-        }
-        if (!notes.isEmpty()) notes.prepend("Shapefile 字段名限 10 字节，下列名称将缩短。");
-        notes << "此格式对字段精度、空值和类型有限制。如需完整属性，请选 GeoPackage。";
-    }
-    if (extension=="csv") notes << "几何将写成 WKT，使用 UTF-8 编码。打开时请确认原始坐标系。";
-    if (extension=="geojson" || extension=="json" || extension=="kml")
-        notes << "几何将转换为 WGS 84 经纬度。";
-    return notes;
-}
-
-void exportVector(const VectorData& data,const QString& path) {
-    const auto ext=QFileInfo(path).suffix().toLower();
-    static const QMap<QString,QString> names{{"gpkg","GPKG"},{"shp","ESRI Shapefile"},{"geojson","GeoJSON"},
-        {"json","GeoJSON"},{"csv","CSV"},{"kml","KML"},{"fgb","FlatGeobuf"}};
-    if (!names.contains(ext)) problem("输出格式请选 GPKG、SHP、GeoJSON、CSV、KML 或 FGB。");
-    if (data.features.isEmpty()) problem("当前图层没有可供导出的要素。");
-    auto* driver=GetGDALDriverManager()->GetDriverByName(names.value(ext).toUtf8());
-    if (!driver) problem("此安装包缺少对应的写入驱动。");
-    NewDataset target(path);
-    CPLErrorReset();
-    const bool geo=(ext=="geojson"||ext=="json"), gpkg=(ext=="gpkg"), shp=(ext=="shp");
-    auto prepared=(geo || ext=="kml") ? project(data,parseCrs("4326")) : data;
-    auto type=inferredGeometry(prepared);
-    if (shp && (type==wkbUnknown || wkbFlatten(type)==wkbGeometryCollection))
-        problem("Shapefile 只能保存一种几何类别，请改为 GeoPackage 或拆分图层。");
-    std::optional<OGRSpatialReference> sr;
-    if (!prepared.crs.isEmpty()) sr.emplace(parseCrs(prepared.crs));
-    Dataset ds(driver->Create(target.path().toUtf8(),0,0,0,GDT_Unknown,nullptr));
-    if (!ds) problem("无法新建输出文件。",true);
-    CPLStringList creation;
-    if (shp) creation.SetNameValue("ENCODING","UTF-8");
-    if (gpkg) {
-        const QString fid=uniqueField(data.fields,"fid"), geom=uniqueField(data.fields,"geom");
-        creation.SetNameValue("FID",fid.toUtf8());
-        creation.SetNameValue("GEOMETRY_NAME",geom.toUtf8());
-        creation.SetNameValue("SPATIAL_INDEX","YES");
-    }
-    if (ext=="csv") {
-        creation.SetNameValue("GEOMETRY","AS_WKT");
-        creation.SetNameValue("WRITE_BOM","YES");
-        creation.SetNameValue("CREATE_CSVT","YES");
-    }
-    if (geo) {
-        creation.SetNameValue("RFC7946","YES");
-        creation.SetNameValue("COORDINATE_PRECISION","12");
-    }
-    QString title=QFileInfo(path).completeBaseName();
-    if (gpkg && (title.startsWith("gpkg_",Qt::CaseInsensitive)||title.startsWith("sqlite_",Qt::CaseInsensitive)))
-        title="features";
-    auto* layer=ds->CreateLayer(title.toUtf8(),sr?&*sr:nullptr,type,creation.List());
-    if (!layer) problem("创建输出图层失败。",true);
-    QSet<QString> used;
-    for (const auto& f: prepared.fields) {
-        auto name=shp ? dbfName(f.name,used) : f.name;
-        if (used.contains(name.toCaseFolded())) problem("存在重名字段，请重新命名。");
-        used.insert(name.toCaseFolded());
-        if (f.type==OFTBinary && !gpkg) problem("二进制属性需要使用 GeoPackage。");
-        OGRFieldDefn def(name.toUtf8(),f.type);
-        if (f.subtype!=OFSTNone) def.SetSubType(f.subtype);
-        if (shp && f.type==OFTString) def.SetWidth(254);
-        if (shp && f.type==OFTReal) { def.SetWidth(24); def.SetPrecision(12); }
-        if (layer->CreateField(&def)!=OGRERR_NONE) problem("无法写入字段 "+name,true);
-    }
-    const bool transaction=gpkg && ds->StartTransaction()==OGRERR_NONE;
-    int count=0;
-    for (const auto& f: prepared.features) {
-        if (count%256==0) progress(double(count)/prepared.features.size(),"写入新数据");
-        if (f.values.size()!=prepared.fields.size()) problem("要素属性与字段结构不一致，已中止导出。");
-        OGRFeatureUniquePtr dst(OGRFeature::CreateFeature(layer->GetLayerDefn()));
-        if (!dst) problem("无法创建输出要素。");
-        if (f.geom) {
-            auto* g=f.geom->clone();
-            if (type!=wkbUnknown && wkbFlatten(type)!=wkbFlatten(g->getGeometryType()))
-                g=OGRGeometryFactory::forceTo(g,type);
-            if (!g || dst->SetGeometryDirectly(g)!=OGRERR_NONE)
-                problem("无法转换要素几何，已中止导出。",true);
-        }
-        for (int i=0;i<f.values.size();++i) {
-            if (shp && prepared.fields[i].type==OFTString && f.values.at(i).toString().toUtf8().size()>254)
-                problem("存在超过 254 字节的文本。为避免字段截断，请改用 GeoPackage。");
-            setValue(*dst,i,prepared.fields.at(i),f.values.at(i));
-        }
-        if (layer->CreateFeature(dst.get())!=OGRERR_NONE)
-            problem(QString("第 %1 个要素写入失败。").arg(count+1),true);
-        ++count;
-    }
-    if (transaction && ds->CommitTransaction()!=OGRERR_NONE) problem("无法提交输出数据。",true);
-    if (ds->Close()!=CE_None) problem("输出数据未完整写入。",true);
-    ds.reset();
-    if (ext!="csv" && ext!="kml") {
-        auto check=open(target.path());
-        if (!check->GetLayer(0) || check->GetLayer(0)->GetFeatureCount(TRUE)!=count)
-            problem("输出记录数与输入不一致，已取消保存。");
-    }
-    target.commit();
-}
 } // namespace mygis

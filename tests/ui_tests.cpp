@@ -1,5 +1,6 @@
 #include "check.h"
 #include "core/demo.h"
+#include "core/vector_io.h"
 #include "core/edit.h"
 #include "analysis/registration.h"
 #include "analysis/raster.h"
@@ -75,6 +76,53 @@ void plan(QString state,QString button={},int ms=100) {
     });
 }
 const Layer& selectedLayer(const MainWindow& window) {return requireLayer(window.state(),window.state().active);}
+void checkExport(QWidget* parent,const Project& project,const QDir& folder) {
+    auto layer=requireLayer(project,project.active);
+    CHECK(layer.data.features.size()==34);
+    layer.selected={1,8,20};
+    for(bool multi:{false,true}){
+        auto output=folder.filePath(multi?"综合数据.gpkg":"公交站选择.csv");
+        QTimer::singleShot(120,qApp,[multi,output]{
+            auto* dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dlg){failure="missing vector export dialog";return;}
+            try {
+                auto* table=need(dlg->findChild<QTableWidget*>("exportFields"));
+                auto* path=need(dlg->findChild<QLineEdit*>("exportPath"));
+                if(!multi){
+                    CHECK(need(dlg->findChild<QCheckBox*>("exportSelected"))->isChecked());
+                    auto* format=need(dlg->findChild<QComboBox*>("exportFormat"));
+                    choose(format,"shp");
+                    table->item(2,2)->setText("站点日均客流");
+                    CHECK(table->item(2,4)->text().toUtf8().size()<=10);
+                    table->item(1,0)->setCheckState(Qt::Unchecked);
+                    table->item(2,3)->setCheckState(Qt::Checked);
+                    path->setText("D:\\地图成果\\公交站点_选中.shp");
+                    QTest::qWait(30);capture(dlg,"vector-export");
+                    choose(format,"xy");
+                    CHECK(path->text().endsWith(".csv"));
+                }else {
+                    click(dlg,"清空");CHECK(!byText(dlg,"导出并核对")->isEnabled());
+                    click(dlg,"全选");CHECK(table->rowCount()==11);
+                    path->setText("D:\\地图成果\\青屿湾.gpkg");QTest::qWait(30);
+                    capture(dlg,"multi-export");
+                }
+                path->setText(output);
+                click(dlg,"导出并核对");
+            }catch(const std::exception& e){failure=QString::fromUtf8(e.what());dlg->reject();}
+        });
+        auto saved=vectorExportDialog(parent,project,multi?nullptr:&layer);
+        CHECK(failure.isEmpty()&&!saved.isEmpty()&&QFileInfo(saved).exists());
+        if(multi)CHECK(vectorLayers(saved).size()==11);
+        else {
+            plan("csv-reimport","添加到地图",350);
+            auto reloaded=importTable(parent,project,saved);
+            CHECK(reloaded.data.features.size()==3&&sameCrs(reloaded.crs(),layer.crs()));
+            CHECK(reloaded.data.fields[3].type==OFTString);
+            CHECK(reloaded.data.features[0].geom->Distance(layer.data.features[1].geom.get())<.001);
+        }
+    }
+}
+
 void checkProfile(QWidget* parent,const Project& project){
     QTimer::singleShot(100,qApp,[]{
         auto* dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -611,6 +659,7 @@ void run(QApplication& app) {
     auto source=importTable(&window,project,points,&doInfer);
     CHECK(doInfer && source.data.features.size()==3 && !source.data.features[0].geom);
     checkRegistration(&window,project,QDir(temp.path()));
+    checkExport(&window,project,QDir(temp.path()));
     checkProfile(&window,project);
     verifyParameters(&window,project);
     for(auto& item:catalog()) {
