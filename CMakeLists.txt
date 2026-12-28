@@ -24,6 +24,8 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/analysis/quality.cpp
+  src/analysis/spectral.cpp
   src/analysis/attributes.cpp
   src/core/table.cpp
   src/core/portable.cpp
@@ -107,6 +109,8 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(quality_tests)
+  add_gis_test(spectral_tests)
   add_gis_test(attribute_tests)
   add_gis_test(demo_tests)
   add_gis_test(format_tests)

@@ -27,6 +27,9 @@ class ToolDialog final : public QDialog {
     QLineEdit *output=nullptr,*expression=nullptr,*name=nullptr;
     QDoubleSpinBox *factorB=nullptr,*offsetB=nullptr;
     QDoubleSpinBox *value=nullptr,*factor=nullptr,*offset=nullptr,*noData=nullptr;
+    QComboBox* qaPolicy=nullptr;
+    QCheckBox *qaAlign=nullptr,*qaCalibrate=nullptr;
+    QCheckBox* standardize=nullptr;
     QCheckBox *onlyA=nullptr,*onlyB=nullptr,*repair=nullptr,*byte=nullptr,*pyramids=nullptr,*independent=nullptr;
     QListWidget* sources=nullptr;
     QLabel *info=nullptr,*warning=nullptr;

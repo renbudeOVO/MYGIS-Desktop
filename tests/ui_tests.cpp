@@ -15,6 +15,7 @@
 #include <QDialog>
 #include <QLineEdit>
 #include <QTableView>
+#include <QTableWidget>
 #include <QAbstractButton>
 #include <QListWidget>
 #include <QPushButton>
@@ -167,6 +168,16 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     capture(&win,"result-route");
     layerList->command("undo");wait(map);
     CHECK(win.state().active==activeId);
+    for(auto spectralOp:QStringList{"pca","kmeans"}) {
+        plan("tool-"+spectralOp,"运行并添加");
+        tools->open(spectralOp);wait(map);
+        CHECK(failure.isEmpty()&&selectedLayer(win).raster);
+        CHECK(selectedLayer(win).image.analysis.value("method").toString()==spectralOp);
+        capture(&win,"result-"+spectralOp);
+        plan("report-"+spectralOp,{},380);layerList->command("info");
+        layerList->command("undo");wait(map);
+        CHECK(win.state().active==activeId);
+    }
     plan("tool-ndvi","运行并添加");
     tools->open("ndvi");wait(map);
     CHECK(failure.isEmpty() && selectedLayer(win).raster);
@@ -299,6 +310,14 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     win.close();
 }
 void verifyParameters(QWidget* host,Project project) {
+    ToolDialog quality(host,project,"quality");
+    auto* qaMode=need(quality.findChild<QComboBox*>("qualityMode"));
+    auto* codes=need(quality.findChild<QLineEdit*>("qualityCodes"));
+    CHECK(codes->isHidden());
+    choose(qaMode,"keep");CHECK(!codes->isHidden());codes->setText("4, 5, 6");
+    choose(qaMode,"landsat89");CHECK(codes->isHidden());
+    choose(qaMode,"scl");
+    plan("tool-quality");quality.exec();
     ToolDialog convert(host,project,"convert");
     auto* fmt=need(convert.findChild<QComboBox*>("outputFormat"));
     auto* file=need(convert.findChild<QLineEdit*>("outputFile"));

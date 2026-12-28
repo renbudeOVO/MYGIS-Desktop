@@ -39,6 +39,13 @@ struct RasterJob {
     double noData = 0;
     bool scaleToByte = false;
     bool addOverviews = false;
+    QString qualityMode; // scl, landsat89, keep, reject
+    QVector<int> qualityValues;
+    bool alignQuality=false;
+    bool calibrate=false; // apply each data band's stored scale and offset
+    int components = 0; // PCA, 0 for all
+    int classes = 5;
+    bool standardize = false; // spectral operations on stored pixel values
 };
 
 // 调用方在主线程初始化一次 GDAL。各接口独立打开只读句柄，可用于后台任务。

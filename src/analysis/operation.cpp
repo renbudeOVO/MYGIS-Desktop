@@ -58,7 +58,7 @@ OperationResult execute(const Project& p,const Operation& req) {
         if(op=="rclip") job.op="clip";
         if(op=="rproject") job.op="reproject";
         if(usesMask(op)) job.mask=input(requireLayer(p,req.second),req.selectionB,req.repair,fixB);
-        if((bandPair(op)||op=="align")&&!req.second.isNull()) {
+        if((bandPair(op)||op=="align"||op=="quality")&&!req.second.isNull()) {
             const auto& other=requireLayer(p,req.second);
             if(!other.raster)problem("请选择有效的参考影像。");
             job.otherCrs=other.crs();job.otherPath=other.image.path;
@@ -71,7 +71,7 @@ OperationResult execute(const Project& p,const Operation& req) {
             else runRaster(first.image,job);
             out=openLayer(job.output,true);
             if (!req.resultName.isEmpty()) out.name=req.resultName;
-            if (twoBands.contains(op) || op=="slope" || op=="reclass") out.rasterStyle.mode="pseudo";
+            if (twoBands.contains(op) || op=="slope" || op=="reclass" || (op=="pca"&&out.image.bands<3)) out.rasterStyle.mode="pseudo";
         }
     }
     if(!out.raster) {
@@ -82,6 +82,10 @@ OperationResult execute(const Project& p,const Operation& req) {
         if(out.name.isEmpty()) out.name="分析结果";
     }
     result.details=layerSummary(out);
+    if((op=="ndvi"||op=="ndwi"||op=="ndbi")&&out.image.analysis.value("outside").toInteger()>0)
+        result.details+=QString(" · %1 个像元超出 −1 至 1，见图层详情").arg(out.image.analysis.value("outside").toInteger());
+    if(op=="quality")result.details+=QString(" · 质量筛选通过 %1 个像元").arg(out.image.analysis.value("kept").toInteger());
+    if(op=="pca"||op=="kmeans")result.details+=" · 详情中可查看分析报告";
     if(fixA+fixB) result.details+=QString(" · 已修复 %1 个无效几何副本").arg(fixA+fixB);
     return result;
 }

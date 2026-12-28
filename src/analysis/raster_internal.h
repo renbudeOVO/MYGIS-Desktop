@@ -92,6 +92,8 @@ CPLStringList arguments(const QStringList& args);
 Dataset translate(GDALDataset& ds,const QString& output,const QStringList& args);
 Dataset warp(GDALDataset& ds,const QString& output,const QStringList& args);
 Dataset localGrid(GDALDataset& ds);
+Dataset qualityFilter(GDALDataset& src,const QString& path,const RasterJob& job);
+Dataset spectral(GDALDataset& src,const QString& path,const RasterJob& job);
 Dataset conversion(GDALDataset& src,const QString& sourcePath,const QString& path,const QString& fmt,const RasterJob& job);
 bool gridEqual(GDALDataset& a,GDALDataset& b);
 QStringList extentArgs(const QRectF& bounds);

@@ -164,6 +164,12 @@ QComboBox* ToolDialog::layerBox(bool raster,bool second) {
         if (raster && bandPair(id) && a && second && l.id==a->currentData().toUuid())
             score+=l.image.bands>=2?10:-30;
         if (raster && bandPair(id) && l.image.bands>=4) score+=4;
+        if ((id=="pca"||id=="kmeans")&&l.image.bands>=2)score+=10;
+        if(id=="quality") {
+            bool quality=l.name.contains("scl",Qt::CaseInsensitive)||l.name.contains("qa_pixel",Qt::CaseInsensitive)||l.name.contains("质量");
+            if(quality)score+=second?12:-10;
+            else if(!second&&l.image.bands>=2)score+=2;
+        }
         if (score>best){best=score;idx=box->count()-1;}
     }
     if(idx>=0) box->setCurrentIndex(idx);
@@ -199,15 +205,15 @@ void ToolDialog::createInputs() {
                 id=="reclass"||id=="scale"||id=="equalize")) {
         bandA=combo();bandA->setObjectName("bandA");form->addRow(bandPair(id)?roleA(id):"波段",bandA);
     }
-    if (pairOperation(id)||usesMask(id)||bandPair(id)||id=="align") {
-        const bool otherRaster=bandPair(id)||id=="align";
+    if (pairOperation(id)||usesMask(id)||bandPair(id)||id=="align"||id=="quality") {
+        const bool otherRaster=bandPair(id)||id=="align"||id=="quality";
         b=layerBox(otherRaster,true);
-        form->addRow(bandPair(id)?"影像 B":id=="align"?"参考网格":id=="sample"?"采样点":
+        form->addRow(bandPair(id)?"影像 B":id=="quality"?"质量影像":id=="align"?"参考网格":id=="sample"?"采样点":
                      id=="mask"||id=="zonal"||id=="clip"?"边界图层":"参照图层",b);
         if(!otherRaster) {
             onlyB=new QCheckBox("仅使用参照图层中的选中要素");form->addRow({},onlyB);
         }
-        if(bandPair(id)) {bandB=combo();bandB->setObjectName("bandB");form->addRow(roleB(id),bandB);}
+        if(bandPair(id)||id=="quality") {bandB=combo();bandB->setObjectName("bandB");form->addRow(id=="quality"?"标记波段":roleB(id),bandB);}
     }
     info=text({},"muted",true);form->addRow(info);
     if((!ras || usesMask(id)) && !QStringList{"repair","reproject","explode"}.contains(id)) {
@@ -240,6 +246,47 @@ void ToolDialog::createOptions() {
              {"三次卷积 · 连续影像","cubic"},{"众数 · 分类图","mode"},{"平均值 · 降采样","average"},
              {"最小值","min"},{"最大值","max"},{"中位数","med"}})resampling->addItem(pair[0],pair[1]);
         form->addRow("重采样",resampling);
+    }
+    if(id=="quality") {
+        group("筛选方式");
+        qaPolicy=combo();qaPolicy->setObjectName("qualityMode");
+        qaPolicy->addItem("Sentinel-2 L2A   ·   SCL","scl");
+        qaPolicy->addItem("Landsat 8 / 9 Collection 2   ·   QA_PIXEL","landsat89");
+        qaPolicy->addItem("仅保留指定代码","keep");qaPolicy->addItem("排除指定代码","reject");
+        if(b->currentText().contains("qa_pixel",Qt::CaseInsensitive))qaPolicy->setCurrentIndex(1);
+        form->addRow("质量规则",qaPolicy);
+        expression=new QLineEdit;expression->setObjectName("qualityCodes");expression->setPlaceholderText("例如 4,5,6");
+        form->addRow("整数代码",expression);
+        auto* hint=text({},"muted",true);form->addRow(hint);
+        auto update=[this,hint,options=form] {
+            int rule=qaPolicy->currentIndex();
+            options->setRowVisible(expression,rule>=2);
+            hint->setText(rule==0?"保留 4 植被、5 非植被地表和 6 水体。其余类别及空值排除。":
+                rule==1?"排除第 0 至 5 位任一为 1 的像元，包括填充、扩张云、卷云、云、云影和雪。":
+                "输入 0 至 65535 的整数代码，用逗号分隔。质量波段的无效值始终排除。");
+        };
+        connect(qaPolicy,&QComboBox::currentIndexChanged,this,update);
+        update();
+        qaAlign=new QCheckBox("网格不同时，将质量影像按最近邻对齐至原图");
+        qaAlign->setChecked(true);form->addRow({},qaAlign);
+        qaCalibrate=new QCheckBox("按原图各波段记录的乘数和偏移直接定标");
+        qaCalibrate->setObjectName("qualityCalibrate");form->addRow({},qaCalibrate);
+        form->addRow(text("未勾选定标时，保留原始数值和定标参数。","muted",true));
+    }
+    if(id=="pca"||id=="kmeans") {
+        group("光谱设置");
+        bool pca=id=="pca";
+        expression=new QLineEdit;expression->setObjectName("spectralBands");
+        expression->setPlaceholderText("留空选全部，或输入 1, 2, 3, 4");
+        form->addRow("输入波段",expression);
+        value=number(pca?0:2,pca?16:24,pca?0:5,0);
+        value->setObjectName("componentsOrClasses");
+        if(pca)value->setSpecialValueText("保留全部主成分");
+        form->addRow(pca?"输出数量":"类别数量",value);
+        standardize=new QCheckBox("逐波段标准化，使每个波段的方差为 1");
+        standardize->setChecked(!pca);
+        form->addRow({},standardize);
+        form->addRow(text("选 2 至 16 个波段，使用原始像元值。透明度通道自动排除，请手动排除质量标记和云掩膜波段。","muted",true));
     }
     if(id=="formula" || id=="reclass" || id=="reorder") {
         group(id=="formula"?"运算公式":id=="reclass"?"分界值（逗号隔开）":"波段顺序");
@@ -362,7 +409,7 @@ void ToolDialog::updateInputs() {
                 const auto& n=layer.image.bandNames.at(i-1);
                 band->addItem(n==QString("波段 %1").arg(i)?n:QString("%1 · %2").arg(i).arg(n),i);
             }
-            int prefer=was?was:(second?2:1);
+            int prefer=was?was:(second&&id!="quality"?2:1);
             for (int i=0;i<layer.image.bands;++i) {
                 const auto desc=layer.image.bandNames[i].toLower();
                 QString role=second?roleB(id):roleA(id);
@@ -482,9 +529,9 @@ void ToolDialog::apply() {
             if(b) {
                 r.second=b->currentData().toUuid();
                 if(r.second.isNull()) problem("缺少参照图层。请先添加数据。");
-                if(r.second==r.first && (pairOperation(id)||id=="align"))
+                if(r.second==r.first && (pairOperation(id)||id=="align"||id=="quality"))
                     problem("请选择两个不同的图层。");
-                if (bandPair(id)||id=="align")j.otherPath=requireLayer(project,r.second).image.path;
+                if (bandPair(id)||id=="align"||id=="quality")j.otherPath=requireLayer(project,r.second).image.path;
             }
         }
         auto& src=requireLayer(project,r.first);
@@ -512,6 +559,22 @@ void ToolDialog::apply() {
                 if(!ok) problem("分界值应为数字，请用逗号分隔。");
                 j.breaks.append(x);
             }
+        }
+        if(qaPolicy) {
+            j.qualityMode=qaPolicy->currentData().toString();j.calibrate=qaCalibrate->isChecked();j.alignQuality=qaAlign->isChecked();
+            if(qaPolicy->currentIndex()>=2) {
+                for(auto token:expression->text().split(QRegularExpression("[,，;；\\s]+"),Qt::SkipEmptyParts)){
+                    bool ok=false;auto code=token.toInt(&ok);
+                    if(!ok||code<0||code>65535)problem("请输入范围内的整数代码。");
+                    j.qualityValues<<code;
+                }
+                if(j.qualityValues.isEmpty())problem("请输入需要保留或排除的质量代码。");
+            }
+        }
+        if(standardize) {
+            j.standardize=standardize->isChecked();
+            j.bandOrder=parseBandList(expression->text(),src.image.bands);
+            if(id=="pca")j.components=int(r.parameter);else j.classes=int(r.parameter);
         }
         if (id=="convert" || id=="reorder") {
             j.bandOrder=parseBandList(expression->text(),src.image.bands);

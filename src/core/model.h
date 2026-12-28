@@ -47,6 +47,7 @@ struct RasterInfo {
     QVector<double> noData;
     QVector<double> scales, offsets,transform;
     bool categorical = false;
+    QJsonObject analysis; // method and original run statistics embedded in the raster
 };
 struct RasterStyle {
     int red = 1, green = 2, blue = 3;

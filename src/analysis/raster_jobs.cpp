@@ -1,3 +1,4 @@
+#include <QJsonDocument>
 #include "analysis/raster_internal.h"
 #include "analysis/formula.h"
 #include "core/geo.h"
@@ -73,6 +74,8 @@ Dataset calculate(GDALDataset& a,const RasterInfo& info,const QString& path, con
     auto& dst=getBand(*out,1);
     dst.SetDescription(job.op.toUtf8());
     double done=0, total=double(a.GetRasterXSize())*a.GetRasterYSize();
+    const bool normalized=job.op=="ndvi"||job.op=="ndwi"||job.op=="ndbi";
+    qint64 negativeInput=0,beyondRange=0,zeroSum=0,valid=0;
     RasterStats stats;
     QVector<double> cdf;
     if (equalize) {
@@ -94,16 +97,30 @@ Dataset calculate(GDALDataset& a,const RasterInfo& info,const QString& path, con
             double value;
             if (reclass) value=1.+std::distance(job.breaks.cbegin(),std::upper_bound(job.breaks.cbegin(),job.breaks.cend(),x));
             else if (equalize) value=cdf.at(bucket(va[i],stats.minimum,stats.maximum));
-            else if ((job.op=="ndvi"||job.op=="ndwi"||job.op=="ndbi") &&
-                     std::abs(x+y)<=1e-12*std::max({1.,std::abs(x),std::abs(y)})) value=missing;
-            else value=formula.evaluate(x,y);
-            if (std::isfinite(value) && std::abs(value)<=std::numeric_limits<float>::max()) result[i]=float(value);
+            else if(normalized && std::abs(x+y)<=1e-12*std::max({1.,std::abs(x),std::abs(y)})) {
+                ++zeroSum;value=missing;
+            }else value=formula.evaluate(x,y);
+            if(std::isfinite(value)&&std::abs(value)<=std::numeric_limits<float>::max()){
+                result[i]=float(value);
+                if(normalized){
+                    ++valid;
+                    if(x<0||y<0)++negativeInput;
+                    if(std::abs(result[i])>1.)++beyondRange;
+                }
+            }
         }
         check(dst.RasterIO(GF_Write,tile.x,tile.y,tile.w,tile.h,result.data(),tile.w,tile.h,GDT_Float32,0,0),
               "写入运算结果失败。");
         done+=tile.w*tile.h;
         progress(done/total,"分块计算像元");
     });
+    if(normalized) {
+        QJsonObject record{{"method",job.op},{"count",valid},{"zeroSum",zeroSum},{"negativeInput",negativeInput},
+            {"outside",beyondRange},{"bandA",job.band},{"bandB",job.otherBand},{"scaleA",job.scale},
+            {"offsetA",job.offset},{"scaleB",scaleB},{"offsetB",offsetB}};
+        check(out->SetMetadataItem("MYGIS_ANALYSIS",QJsonDocument(record).toJson(QJsonDocument::Compact).constData()),
+            "无法写入指数运算记录。");
+    }
     return out;
 }
 
@@ -308,7 +325,9 @@ void runRaster(const RasterInfo& info,const RasterJob& job) {
     RasterInput src(info);
     const QString path=target.path();
     Dataset out;
-    if(job.op=="stack") out=stack(*src,path,job);
+    if(job.op=="quality")out=qualityFilter(*src,path,job);
+    else if(job.op=="pca"||job.op=="kmeans")out=spectral(*src,path,job);
+    else if(job.op=="stack") out=stack(*src,path,job);
     else if(job.op=="mosaic") out=mosaic(*src,path,job);
     else if(job.op=="convert" || job.op=="extract" || job.op=="reorder")
         out=conversion(*src,info.path,path,fmt,job);

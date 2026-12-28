@@ -34,6 +34,10 @@ QString record(const Project& project,const Operation& req,const OperationResult
     if(bandPair(req.id))details<<QString("A 波段 %1   B 波段 %2   乘数 %3   偏移 %4").arg(r.band).arg(r.otherBand)
         .arg(r.scale,0,'g',12).arg(r.offset,0,'g',12);
     if(r.independentB)details<<QString("B 单独定标   乘数 %1   偏移 %2").arg(r.scaleB,0,'g',12).arg(r.offsetB,0,'g',12);
+    if(req.id=="pca"||req.id=="kmeans"){
+        QStringList bands;for(int b:r.bandOrder)bands<<QString::number(b);
+        details<<"参与波段  "+(bands.isEmpty()?"全部光谱波段":bands.join(", "))+"   "+(r.standardize?"逐波段标准化":"原始像元值");
+    }
     if(!r.formula.isEmpty())details<<"表达式  "+r.formula;
     if(!r.paths.isEmpty()) {
         QStringList inputs;

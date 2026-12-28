@@ -1,3 +1,4 @@
+#include <QJsonDocument>
 #include "analysis/raster_internal.h"
 #include "core/context.h"
 #include "core/geo.h"
@@ -306,6 +307,13 @@ RasterInfo readRaster(const QString& path) {
     info.width=ds->GetRasterXSize();info.height=ds->GetRasterYSize();
     info.bands=ds->GetRasterCount();
     info.driver=QString::fromUtf8(ds.source()->GetDriverName());
+    if(const char* record=ds.source()->GetMetadataItem("MYGIS_ANALYSIS")) {
+        if(std::char_traits<char>::length(record)<=262144)
+            info.analysis=QJsonDocument::fromJson(QByteArray(record)).object();
+    }
+    if(info.analysis.value("outside").toInteger()>0)info.warnings<<QString(
+        "原始指数运算有 %1 个结果超出 −1 至 1，已原样保留。请检查负的反射率、无效像元和定标参数。")
+        .arg(info.analysis.value("outside").toInteger());
     if (info.width<=0 || info.height<=0) fail("栅格尺寸无效。");
     auto grid=Grid(*ds);
     info.georeferenced=grid.hasTransform;

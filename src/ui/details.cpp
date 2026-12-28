@@ -23,6 +23,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
 
 namespace mygis {
 namespace {
@@ -85,6 +87,76 @@ public:
     }
     void leaveEvent(QEvent*) override {hover=-1;update();}
 };
+QWidget* spectralReport(const QJsonObject& report) {
+    const bool pca=report.value("method")=="pca";
+    auto bands=report.value("bands").toArray();
+    auto values=report.value(pca?"eigenvalues":"counts").toArray();
+    const auto vectors=report.value(pca?"components":"centers").toArray();
+    auto total=report.value(pca?"trace":"count").toDouble();
+    if(bands.isEmpty()||bands.size()>16||values.isEmpty()||values.size()>24||
+        vectors.size()!=values.size()||total<=0)return nullptr;
+    auto* surface=panel();auto* body=column(surface,14,9);
+    auto* top=row();
+    top->addWidget(text(pca?"主成分分析":"K-means 光谱聚类","heading"));
+    top->addStretch();
+    top->addWidget(text(report.value("standardized").toBool()?"已标准化":"原始数值","notice"));
+    body->addLayout(top);
+    QString info=QString("原图 %1 × %2   ·   共同有效像元 %3").arg(report.value("width").toInt())
+        .arg(report.value("height").toInt()).arg(count(report.value("count").toInteger()));
+    body->addWidget(text(info,"muted",true));
+    if(!pca) {
+        QString line=QString("训练样本 %1   ·   迭代 %2 轮   ·   %3")
+            .arg(count(report.value("samples").toInteger())).arg(report.value("iterations").toInt())
+            .arg(report.value("converged").toBool()?"类别已稳定":"达到迭代上限，类别尚未稳定");
+        body->addWidget(text(line,report.value("converged").toBool()?"muted":"error",true));
+    }
+    QStringList columns=pca?QStringList{"分量","解释比例","累计比例","特征值"}:QStringList{"类别","像元数","占比"};
+    int first=int(columns.size());
+    for(const auto& b:bands)columns<<QString("波段 %1").arg(b.toInt());
+    auto* grid=new QTableWidget(int(values.size()),int(columns.size()));
+    grid->setObjectName("spectralReport");grid->setHorizontalHeaderLabels(columns);
+    grid->verticalHeader()->hide();grid->setShowGrid(false);grid->setAlternatingRowColors(true);
+    grid->setEditTriggers(QAbstractItemView::NoEditTriggers);grid->setSelectionBehavior(QAbstractItemView::SelectRows);
+    grid->horizontalHeader()->setDefaultSectionSize(99);
+    grid->setColumnWidth(0,68);
+    if(pca)grid->setColumnWidth(3,119);
+    grid->horizontalHeader()->setStretchLastSection(true);
+    double cum=0;
+    for(int i=0;i<grid->rowCount();++i) {
+        double fraction=values.at(i).toDouble()/total;
+        cum+=fraction;
+        QString percent=fraction>0&&fraction<.0001?"<0.01%":QString::number(fraction*100,'f',2)+"%";
+        auto* label=new QTableWidgetItem(pca?QString("PC%1").arg(i+1):QString::number(i+1));
+        if(pca&&i>=report.value("outputs").toInt())label->setForeground(QColor("#819298"));
+        if(!pca) {
+            auto color=QColor(report.value("colors").toArray().at(i).toString());
+            if(color.isValid())label->setData(Qt::DecorationRole,color);
+        }
+        grid->setItem(i,0,label);
+        auto add=[&](int col,const QString& s){auto* item=new QTableWidgetItem(s);
+            item->setTextAlignment(Qt::AlignRight|Qt::AlignVCenter);grid->setItem(i,col,item);return item;};
+        if(pca) {
+            add(1,percent);add(2,cum>.99995&&cum<1.-1e-12?">99.99%":QString::number(cum*100,'f',2)+"%");
+            add(3,QString::number(values[i].toDouble(),'g',6))->setToolTip(decimal(values[i].toDouble()));
+        }else {add(1,count(values.at(i).toInteger()));add(2,percent);}
+        for(int k=0;k<bands.size();++k){
+            auto v=vectors.at(i).toArray().at(k);
+            if(v.isDouble())add(k+first,QString::number(v.toDouble(),'g',6))->setToolTip(decimal(v.toDouble()));
+        }
+    }
+    body->addWidget(grid,1);
+    QString note=pca?QString("已输出前 %1 个分量。向右滚动可查看每个输入波段的系数。").arg(report.value("outputs").toInt()):
+        QString("波段列显示训练中心，已还原为原始像元单位。颜色不代表地物名称。");
+    body->addWidget(text(note+"表中统计对应生成结果时的影像，后续裁剪或重采样不会重算。","muted",true));
+    auto* copy=button("复制完整报告 JSON","copy");
+    QObject::connect(copy,&QPushButton::clicked,surface,[copy,report]{
+        QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(report).toJson()));
+        copy->setText("已复制");
+    });
+    body->addWidget(copy,0,Qt::AlignLeft);
+    return surface;
+}
+
 }
 
 void layerInfo(QWidget* parent,const Layer& l) {
@@ -113,6 +185,27 @@ void layerInfo(QWidget* parent,const Layer& l) {
         add("像元大小",decimal(l.image.pixelWidth)+" × "+decimal(l.image.pixelHeight));
         add("地理定位",l.image.locationArray?"由定位数组按最近邻校正至 WGS 84，统计和导出使用校正后网格":l.image.georeferenced?"已定位":"缺少变换信息，按图像像素显示");
         add("数据类型",l.image.type);
+        const auto& r=l.image.analysis;
+        const auto method=r.value("method").toString();
+        if(method=="quality") {
+            auto mode=r.value("mode").toString();
+            QString rule=mode=="scl"?"Sentinel-2 SCL，保留 4 / 5 / 6":mode=="landsat89"?"Landsat 8/9 QA_PIXEL，排除低六位标志":
+                (mode=="keep"?QString("保留代码 "):QString("排除代码 "))+QString::fromUtf8(QJsonDocument(r.value("codes").toArray()).toJson(QJsonDocument::Compact));
+            add("原始质量筛选",rule);
+            add("处理选项",QString(r.value("aligned").toBool()?"最近邻对齐":"相同网格")+
+                (r.value("calibrated").toBool()?"   ·   已应用原图定标参数":"   ·   原始数值"));
+            add("通过质量筛选",QString("%1 / %2  像元").arg(count(r.value("kept").toInteger()),count(r.value("total").toInteger())));
+            add("共同有效像元",count(r.value("count").toInteger()));
+        }
+        if(method=="ndvi"||method=="ndwi"||method=="ndbi") {
+            add("原始指数",QString("%1    A 波段 %2   /   B 波段 %3").arg(method.toUpper())
+                .arg(r.value("bandA").toInt()).arg(r.value("bandB").toInt()));
+            for(QString key:{"A","B"})add(key+" 定标",QString("原始像元 × %1   +   %2")
+                .arg(decimal(r.value("scale"+key).toDouble()),decimal(r.value("offset"+key).toDouble())));
+            add("有效结果",count(r.value("count").toInteger()));
+            add("分母趋近零",count(r.value("zeroSum").toInteger()));
+            add("含负值输入的结果",count(r.value("negativeInput").toInteger()));
+        }
         for(const auto& warning:l.image.warnings)box->addWidget(text(warning,"error",true));
     } else {
         add("几何类型",QString::fromUtf8(OGRGeometryTypeToName(l.data.geometryType)));
@@ -125,6 +218,12 @@ void layerInfo(QWidget* parent,const Layer& l) {
     box->addStretch();
     auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setWidget(surface);
     tabs->addTab(scroll,"概况");
+    auto method=l.image.analysis.value("method").toString();
+    if(l.raster&&(method=="pca"||method=="kmeans"))
+        if(auto* report=spectralReport(l.image.analysis)) {
+            tabs->addTab(report,"分析报告");tabs->setCurrentWidget(report);
+            dialog.resize(std::min(850,dialog.screen()->availableGeometry().width()-80),dialog.height());
+        }
     auto* list=new QTableWidget;
     list->setEditTriggers(QAbstractItemView::NoEditTriggers);list->setAlternatingRowColors(true);
     list->setColumnCount(4);
