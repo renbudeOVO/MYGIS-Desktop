@@ -1,6 +1,6 @@
 MYGIS 2.0    Windows 64 位
 
-1. 请先完整解压，保留 app 文件夹。双击外面的 MYGIS.exe 即可使用，无须安装 Python、GDAL 或 Qt。
+1. 单文件版双击下载的 EXE 即可。第一次会把随附组件解压到 %LOCALAPPDATA%\MYGIS\Desktop\runtime，之后自动校验并复用。ZIP 版请先完整解压，保留 app 文件夹，再双击外面的 MYGIS.exe。两种方式均无须安装 Python、GDAL、Qt 或数据库。
 2. 初次进入会显示虚构的青屿湾练习地图。点一个公交站看属性，或打开右侧「查找服务盲区」，使用默认的 500 米试算。按 F1 可以看中文教程。
 3. 单击「添加数据」或拖入文件。导入 Shapefile 请保留同名配套文件，导入 ENVI 请保留 .hdr 和像元文件。坐标系缺失时请向数据提供方核实。
 4. Ctrl+S 保存工程，Ctrl+E 导出当前图层，Ctrl+P 输出排版地图。工程可能引用外部文件，搬家时请把数据和工程一起复制。影像分析结果和导出的图层会另存为文件，撤销不会删除已导出的文件。
@@ -10,4 +10,5 @@ MYGIS 2.0    Windows 64 位
 https://github.com/renbudeOVO/MYGIS-Desktop/releases
 
 反馈问题时，请提供能复现的操作步骤与文件格式。请勿公开上传私有地图或个人数据。
-第三方软件版本和许可位于 notices 文件夹。
+程序源代码见 https://github.com/renbudeOVO/MYGIS-Desktop ，项目许可位于 LICENSE。第三方软件版本和许可位于 notices 文件夹。单文件版可在上方运行库目录的版本子目录中找到这两个位置。
+关闭 MYGIS 后可以移除不再需要的运行库版本子目录。请把个人工程和数据保存在其他地方。

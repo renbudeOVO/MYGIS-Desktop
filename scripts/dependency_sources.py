@@ -14,7 +14,7 @@ from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
 from runtime import ROOT, SDK, metadata
 
 SOURCES = ROOT / "third_party/sources.json"
-CACHE = ROOT / ".local" / "sources"
+CACHE = Path(os.environ.get("MYGIS_RELEASE_CACHE", ROOT / ".local")) / "sources"
 RECIPE_CACHE = Path(os.environ.get("MYGIS_CACHE", ROOT / ".conda-cache"))
 RECORDS, _ = metadata()
 
@@ -91,7 +91,9 @@ def main():
     with ThreadPoolExecutor(4) as pool:
         results = dict(pool.map(fetch, inputs.items()))
     bundle = CACHE / "MYGIS-dependency-sources.zip"
-    with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as z:
+    # Previous distributions may share the old file via a hard link.
+    temporary = bundle.with_suffix(".zip.partial")
+    with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as z:
         z.write(SOURCES, SOURCES.name)
         for name, archive in results.items():
             z.write(archive, f"{name}/{archive.name}", compress_type=ZIP_STORED)
@@ -99,6 +101,7 @@ def main():
             for f in sorted(folder.rglob("*")):
                 if f.is_file():
                     z.write(f, name + "/recipe/" + f.relative_to(folder).as_posix())
+    temporary.replace(bundle)
     print("Source bundle", bundle, bundle.stat().st_size, flush=True)
     directory = qt_licenses(results["qt6-main"])
     print("Qt notices:", len(list(directory.rglob("*"))), flush=True)

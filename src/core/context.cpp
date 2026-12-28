@@ -30,7 +30,7 @@ QString gdalVersion() { return QString::fromLatin1(GDALVersionInfo("RELEASE_NAME
 void initializeGis(const QString& runtimeDir) {
     const QDir app(runtimeDir.isEmpty() ? QCoreApplication::applicationDirPath() : runtimeDir);
     // Use the packaged database, even if a different GIS has defined PROJ_LIB.
-    for (const auto& d : {app.absolutePath(), app.absoluteFilePath("../share"), app.absoluteFilePath("share")}) {
+    for (const auto& d : {app.absoluteFilePath("share"), app.absolutePath(), app.absoluteFilePath("../share")}) {
         const auto proj = QDir::cleanPath(d + "/proj");
         if (!QFileInfo::exists(proj + "/proj.db")) continue;
         const QByteArray path = proj.toUtf8();

@@ -11,6 +11,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 import redist
+import onefile
 from dependency_sources import CACHE, RECIPE_CACHE, digest
 from runtime import BUILD, ROOT, SDK, LIB, metadata, package_of, plugin_files, referenced_files
 
@@ -63,6 +64,7 @@ def copy_files(folder: Path):
     shutil.copy2(LIB / "share/qt6/translations/qtbase_zh_CN.qm", app / "translations")
     (app / "qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=plugins\nTranslations=translations\n", "utf-8")
     shutil.copy2(BUILD / "bin/mygis_launcher.exe", folder / "MYGIS.exe")
+    shutil.copy2(ROOT / "LICENSE", folder / "LICENSE")
     write_info(folder / "使用说明.txt", (ROOT / "third_party/使用说明.txt").read_text("utf-8"))
     notices = folder / "notices"
     notices.mkdir()
@@ -99,6 +101,9 @@ def checksum(path: Path) -> str:
 
 
 def publish(folder: Path, dest: Path):
+    standalone = dest / (APP + ".exe")
+    onefile.pack(folder, standalone, VERSION)
+    print(f"{standalone}  {standalone.stat().st_size} bytes", flush=True)
     archive = dest / (APP + ".zip")
     with ZipFile(archive, "x", compression=ZIP_DEFLATED, compresslevel=7) as z:
         for f in sorted(folder.rglob("*")):
@@ -109,11 +114,15 @@ def publish(folder: Path, dest: Path):
         if broken:
             raise RuntimeError(f"Corrupt archive member {broken}")
     source = dest / SOURCE_BUNDLE
-    shutil.copy2(CACHE / SOURCE_BUNDLE, source)
+    try:
+        os.link(CACHE / SOURCE_BUNDLE, source)
+    except OSError:
+        shutil.copy2(CACHE / SOURCE_BUNDLE, source)
     with ZipFile(source) as z:
         if z.testzip():
             raise RuntimeError("Corrupt source archive")
-    (dest / "SHA256SUMS.txt").write_text(checksum(archive) + checksum(source), encoding="ascii")
+    (dest / "SHA256SUMS.txt").write_bytes(
+        (checksum(standalone) + checksum(archive) + checksum(source)).encode("ascii"))
     print(f"{archive}  {archive.stat().st_size} bytes")
 
 

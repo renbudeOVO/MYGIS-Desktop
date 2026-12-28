@@ -19,7 +19,7 @@ VERSION = "14.44.35211.0"
 
 
 def redist() -> Path:
-    target = ROOT / ".local/msvc-redist"
+    target = Path(os.environ.get("MYGIS_RELEASE_CACHE", ROOT / ".local")) / "msvc-redist"
     target.mkdir(exist_ok=True, parents=True)
     archive = target.parent / FILENAME
     if not archive.exists():

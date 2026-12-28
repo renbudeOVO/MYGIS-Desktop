@@ -1,0 +1,58 @@
+# 从源码构建 MYGIS
+
+只想使用软件，请到 [Releases](https://github.com/renbudeOVO/MYGIS-Desktop/releases) 下载 Windows x64 的 EXE 或 ZIP。本页供修改源码和制作发行包的开发者使用。
+
+## 本地编译
+
+准备 Windows x64、Visual Studio 2022 的 C++ 桌面开发工作负载（MSVC v143、Windows SDK、CMake 工具及 Ninja）、CMake 3.24 以上版本和 64 位 Conda。使用 PowerShell，建议将源码检出到较短的路径。以下命令从仓库根目录运行。
+
+```powershell
+# 如果只安装了 Conda 而未加入 PATH，可在 -Conda 后提供 conda.exe 的实际路径
+.\scripts\setup-sdk.ps1
+.\build.cmd
+.\test.cmd -j 2
+```
+
+`setup-sdk.ps1` 按 [sdk-win-64.lock](../sdk-win-64.lock) 安装独立 SDK 并核对 94 个软件包的 SHA-256。默认环境是 `.sdk`，包缓存是 `.conda-cache`。不要对这个环境单独升级 Qt 或 GDAL。已有完整缓存时可用 `-Offline`。SDK 安装只需执行一次。
+
+`build.cmd` 使用 VS 附带的工具链与 Ninja 编译 C++20 Release 版本。`test.cmd` 设置测试进程的环境并通过 CTest 运行 32 组回归测试。常规测试自行生成样本。可选的开发者数据由 `MYGIS_TEST_DATA` 和 `MYGIS_PUBLIC_FIXTURES` 指定，未设置时会跳过对应附加用例。个人工程、课程数据与外部样本不随 Git 仓库分发。
+
+开发时在仓库根目录执行下列命令，给这一次运行加载 SDK 环境。
+
+```powershell
+cmd /d /c "call scripts\toolchain.cmd && build\bin\MYGIS.exe"
+```
+
+程序支持 `--empty` 打开空白工程，或把文件路径作为参数。`--self-test` 后面给一个新的输出目录，可再附加多个 `.mygis` 工程路径。自检检查驱动、坐标转换、矢量导出、路网、影像运算及实际绘制，并写出 `diagnostics.json` 和窗口快照。
+
+## 制作发行包
+
+还需 Python 3.11 以上版本及 pefile。请使用锁定的依赖、保留原始包缓存并确认具备相应组件的再分发权限。首次准备依赖源码需联网并预留数 GiB 空间。Qt 等组件源码、补丁与构建配方按[第三方说明](../third_party/NOTICE.md)提供。
+
+```powershell
+python -m pip install pefile==2024.8.26
+python scripts\dependency_sources.py
+python scripts\package.py --output dist\2.0.0
+```
+
+打包脚本要求空输出目录，解析主程序、Qt 插件、GDAL 驱动的 DLL 依赖，校验 Microsoft 运行库的 SHA-256、数字签名和版本，并写入组件清单和许可。输出包括完整便携目录、ZIP、单文件 EXE、依赖源码包和 `SHA256SUMS.txt`。单文件版使用 Windows 压缩 API 将便携目录嵌入启动器资源，在首次启动时写入当前用户的本地应用数据目录。可用 `--stage-only` 仅生成便携目录。
+
+### 自定义路径
+
+| 变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `MYGIS_SDK` | `.sdk` | 指向 `-Prefix` 指定的 SDK |
+| `MYGIS_CACHE` | `.conda-cache` | 对应 `-Cache` 的 Conda 缓存，打包时读取许可及配方 |
+| `MYGIS_BUILD` | `build` | 编译产物 |
+| `MYGIS_JOBS` | `5` | 编译并行度 |
+| `MYGIS_RELEASE_CACHE` | `.local` | 第三方源码与 Microsoft REDIST 文件缓存 |
+
+修改路径时请使用绝对路径。变更 SDK 或编译器后请使用新的构建目录。
+
+## 源码导航
+
+- [src/core](../src/core) 包含数据模型、读写、工程保存、坐标处理和练习城市。
+- [src/analysis](../src/analysis) 实现矢量、遥感、地形和网络分析。
+- [src/map](../src/map) 负责地图绘制和制图， [src/ui](../src/ui) 包含中文工具箱、帮助与界面。
+- [src/windows](../src/windows) 提供静态链接的 Windows 启动器和单文件资源读取器。
+- [tests](../tests) 包含回归用例，[scripts](../scripts) 管理构建环境、打包和发行验证。
