@@ -254,6 +254,9 @@ void MainWindow::signalsAndKeys() {
     connect(canvas,&Canvas::sample,this,&MainWindow::inspectPixel);
     connect(canvas,&Canvas::sketch,this,&MainWindow::newFeature);
     connect(canvas,&Canvas::vertexMove,this,&MainWindow::moveVertex);
+    connect(canvas,&Canvas::routePoints,this,[this](QPolygonF pts){
+        guard(this,[&]{finishRoute(pts);});
+    });
     connect(canvas,&Canvas::clipRect,this,[this](QRectF area) {
         setMode(Mode::Explore);guard(this,[&]{process("rclip",area);});
     });

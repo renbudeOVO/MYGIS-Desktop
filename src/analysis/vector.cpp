@@ -51,6 +51,8 @@ void extra(VectorData& data, const QString& name, OGRFieldType type) {
 
 // 距离类运算保留输入的投影和平面单位。经纬度和 Web Mercator 改用局部投影，
 // 避免以角度作缓冲以及高纬度的 Web Mercator 比例误差。
+} // namespace
+
 OGRSpatialReference metricCrs(const VectorData& a, const VectorData* b) {
     auto source = parseCrs(a.crs);
     const auto* auth = source.GetAuthorityCode(nullptr);
@@ -78,6 +80,7 @@ OGRSpatialReference metricCrs(const VectorData& a, const VectorData* b) {
     return parseCrs(QString::number((lat < 0 ? 32700 : 32600) + zone));
 }
 
+namespace {
 struct Measures {
     double length = 0, area = 0;
     void addPath(const geod_geodesic& earth, const OGRLineString& line, int ringSign) {

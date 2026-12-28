@@ -7,7 +7,7 @@
 #include <QPolygonF>
 
 namespace mygis {
-enum class Mode { Explore,Pan,Select,Distance,Area,Point,Line,Polygon,Clip,Vertex };
+enum class Mode { Explore,Pan,Select,Distance,Area,Point,Line,Polygon,Clip,Vertex,Route };
 Geometry pathGeometry(const QPolygonF& shape,Mode mode);
 QString instruction(Mode mode);
 class Canvas : public QWidget {
@@ -53,6 +53,7 @@ signals:
     void sample(QUuid layer,QPointF location);
     void sketch(Geometry geometry);
     void clipRect(QRectF extent);
+    void routePoints(QPolygonF stops);
     void vertexMove(QPointF from,QPointF to,double radius);
     void message(QString text);
     void drawError(QString text);

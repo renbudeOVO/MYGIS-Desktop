@@ -142,6 +142,31 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     layerList->command("undo");CHECK(win.state().active==activeId);
     layerList->command("redo");CHECK(win.state().layers.size()==savedLayers+1);
     layerList->command("undo");
+    plan("tool-route","到地图选起终点");
+    tools->open("route");wait(map);
+    CHECK(map->currentMode()==Mode::Route);
+    const auto& layers=win.state().layers;
+    auto road=std::find_if(layers.begin(),layers.end(),[](const Layer& r){return r.name=="城市道路";});
+    CHECK(road!=layers.end());
+    const auto tx=toScreen(map->view(),map->size());
+    QVector<QPoint> samples;
+    for(const auto& f:road->data.features) {
+        auto path=vertices(f.geom);
+        for(auto xy:path) {
+            auto screen=tx.map(xy).toPoint();
+            if(map->rect().adjusted(70,70,-70,-70).contains(screen) &&
+               (samples.isEmpty()||(samples.first()-screen).manhattanLength()>160))samples<<screen;
+        }
+        if(samples.size()>1)break;
+    }
+    CHECK(samples.size()>1);
+    QTest::mouseClick(map,Qt::LeftButton,{},samples.first());
+    QTest::mouseClick(map,Qt::LeftButton,{},samples.last());wait(map);
+    CHECK(failure.isEmpty()&&win.state().layers.size()==savedLayers+2);
+    CHECK(selectedLayer(win).name.startsWith("最短路径"));
+    capture(&win,"result-route");
+    layerList->command("undo");wait(map);
+    CHECK(win.state().active==activeId);
     plan("tool-ndvi","运行并添加");
     tools->open("ndvi");wait(map);
     CHECK(failure.isEmpty() && selectedLayer(win).raster);
@@ -231,7 +256,7 @@ void run(QApplication& app) {
     MainWindow window;checkMainWindow(window,filename);
     verifyParameters(&window,project);
     for(auto& item:catalog()) {
-        if(item.id=="stats"||item.id=="batch")continue;
+        if(item.id=="stats"||item.id=="batch"||item.id=="route")continue;
         ToolDialog dialog(&window,project,item.id);
         CHECK(!dialog.windowTitle().isEmpty()&&byText(&dialog,"运行并添加"));
     }

@@ -15,6 +15,11 @@ SpatialIndex::SpatialIndex(const VectorData& layer) {
     }
     if (!entries.empty()) build(0,int(entries.size()));
 }
+SpatialIndex::SpatialIndex(const std::vector<OGREnvelope>& boxes) {
+    entries.reserve(boxes.size());
+    for(int i=0;i<int(boxes.size());++i)entries.push_back({boxes[i],i});
+    if(!entries.empty())build(0,int(entries.size()));
+}
 int SpatialIndex::build(int first,int last) {
     progress();
     Node n{{},first,last};

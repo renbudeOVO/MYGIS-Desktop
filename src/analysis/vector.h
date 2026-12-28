@@ -1,7 +1,9 @@
 #pragma once
 #include "core/model.h"
 
+class OGRSpatialReference;
 namespace mygis {
+OGRSpatialReference metricCrs(const VectorData& a,const VectorData* b=nullptr);
 
 // 输入为实际参加分析的要素。不会改写原图层。结果的 CRS 与 A 一致，重投影除外。
 // geometry、hull、envelope、centroid、surface、repair、explode 无参数。

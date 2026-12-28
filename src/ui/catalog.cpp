@@ -17,6 +17,7 @@ const QVector<ToolSpec>& catalog() {
         {"buffer","缓冲区","在点、线、面周围划出指定距离","buffer",Vector,"周边 范围 buffer",
             "每个要素生成一个独立缓冲区。若要去掉重叠部分，可对结果再运行「融合」。负距离仅用于面向内收缩。"},
         {"clip","裁剪矢量","仅保留边界内的部分","crop",Vector,"裁剪 遮罩 clip","将第二图层作为裁剪边界，输出保留第一图层属性。"},
+        {"route","最短路径","在道路上找最短距离或最少时间","route",Vector,"路网 交通 寻路 导航 途经点 Dijkstra shortest path 行驶 距离"},
         {"nearest","最近距离","为每条记录找到最近的要素","target",Vector,"near distance 邻近",
             "增加 near_fid 和 near_m 两列，分别表示最近要素的源编号和最短直线距离（米）。"},
         {"nearby","查找周边要素","找出距离不超过指定米数的要素","point",Vector,"半径 范围 near"},
@@ -196,7 +197,7 @@ void Toolbox::rebuild() {
     };
     if(q.isEmpty() && group==0) {
         header("常用分析");
-        for(auto id:{"farther","buffer","clip","geometry"}) entry(spec(id));
+        for(auto id:{"farther","buffer","route","clip","geometry"}) entry(spec(id));
         header("遥感与转换");
         for(auto id:{"convert","stack","rclip","ndvi","formula","batch"}) entry(spec(id));
     } else {

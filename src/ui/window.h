@@ -1,5 +1,6 @@
 #pragma once
 #include "core/model.h"
+#include "analysis/route.h"
 #include "ui/canvas.h"
 #include <QMainWindow>
 #include <QLockFile>
@@ -36,6 +37,12 @@ class MainWindow final: public QMainWindow {
     bool writingDraft=false;
     QTimer autosave;
     QUndoStack undo;
+    QUuid routeLayer;
+    RouteOptions routing;
+    bool routeSelection=false;
+    bool routeMotor=false;
+    void planRoute();
+    void finishRoute(const QPolygonF& stops);
     QUuid clipSource;
     QString clipDestination;
     LayersPane* layers=nullptr;

@@ -77,6 +77,7 @@ QString instruction(Mode mode) {
     case Mode::Point:return "单击地图添加点，Esc 完成";
     case Mode::Line:case Mode::Polygon:return "单击绘制 · 双击或回车完成 · 右键撤回";
     case Mode::Clip:return "在地图上拖框选择裁剪范围";
+    case Mode::Route:return "点起点和终点 · Shift 加途经点 · 右键撤回 · Esc 退出";
     case Mode::Vertex:return "拖动选中要素的顶点，Esc 退出编辑";
     }
     return {};
@@ -226,10 +227,16 @@ void Canvas::paintEvent(QPaintEvent*) {
         if (!finished && !panning) points << mouse;
         p.setPen(QPen(QColor("#ed642c"),2.4,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
         p.setBrush(QColor(245,122,56,62));
+        if(mode==Mode::Route)p.setPen(QPen(QColor("#37596b"),1.4,Qt::DashLine));
         if ((mode==Mode::Polygon || mode==Mode::Area) && points.size()>2) p.drawPolygon(points);
         else p.drawPolyline(points);
         p.setBrush(Qt::white);
         for(int i=0;i<shape.size();++i) p.drawEllipse(points.at(i),3.8,3.8);
+        if(mode==Mode::Route)for(int i=0;i<shape.size();++i) {
+            auto pos=points[i];
+            p.setPen(QPen(Qt::white,2));p.setBrush(QColor("#007b70"));p.drawEllipse(pos,11,11);
+            p.drawText(QRectF(pos.x()-12,pos.y()-12,24,24),Qt::AlignCenter,i?QString::number(i):"起");
+        }
         if (!measurement.isEmpty()) {
             int w=p.fontMetrics().horizontalAdvance(measurement)+22;
             p.setPen(Qt::NoPen);p.setBrush(QColor("#143d46"));
@@ -296,6 +303,10 @@ void Canvas::track() {
 }
 
 void Canvas::acceptSketch() {
+    if(mode==Mode::Route){
+        if(shape.size()>=2) {auto ordered=shape;clearSketch();emit routePoints(ordered);}
+        return;
+    }
     if (shape.isEmpty()) return;
     try {
         auto g=pathGeometry(shape,mode);
@@ -341,6 +352,11 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
         if(shape.isEmpty()||shape.back()!=point) shape<<point;
         if(mode==Mode::Point)acceptSketch();
         else track();
+    } else if(mode==Mode::Route) {
+        shape<<world(mouse);
+        if(shape.size()>1 && !e->modifiers().testFlag(Qt::ShiftModifier)) {
+            auto ordered=shape;clearSketch();emit routePoints(ordered);
+        }else emit message("请点击终点，按住 Shift 添加途经点，右键撤回。");
     } else if(mode==Mode::Clip) {
         auto r=QRectF(world(anchor),world(mouse)).normalized();
         if(r.isValid()) emit clipRect(r);else emit message("请按住鼠标左键拖出裁剪范围。");

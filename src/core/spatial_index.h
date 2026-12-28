@@ -14,6 +14,7 @@ class SpatialIndex {
     int build(int first,int last);
 public:
     explicit SpatialIndex(const VectorData& layer);
+    explicit SpatialIndex(const std::vector<OGREnvelope>& boxes);
     QVector<int> query(const OGREnvelope& box) const;
     std::pair<int,double> nearest(const Geometry& geom, const VectorData& indexed) const;
 };
