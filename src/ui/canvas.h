@@ -6,6 +6,8 @@
 #include <QFutureWatcher>
 #include <QPolygonF>
 
+class QComboBox;
+class QLabel;
 namespace mygis {
 enum class Mode { Explore,Pan,Select,Distance,Area,Point,Line,Polygon,Clip,Vertex,Route };
 Geometry pathGeometry(const QPolygonF& shape,Mode mode);
@@ -26,6 +28,13 @@ class Canvas : public QWidget {
     QWidget* nav;
     QWidget* compass;
     QString measurement;
+    QWidget* measureBox=nullptr;
+    QComboBox* measureUnit=nullptr;
+    QLabel* measureValue=nullptr;
+    VectorData measureData;
+    void buildMeasureBox();
+    void showMeasurement();
+    void formatMeasurement();
     QPointF world(QPointF pos) const;
     void beginDraw();
     void track();
@@ -53,6 +62,7 @@ signals:
     void sample(QUuid layer,QPointF location);
     void sketch(Geometry geometry);
     void clipRect(QRectF extent);
+    void measurementLayer(VectorData data,QString caption);
     void routePoints(QPolygonF stops);
     void vertexMove(QPointF from,QPointF to,double radius);
     void message(QString text);

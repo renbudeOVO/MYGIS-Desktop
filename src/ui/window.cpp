@@ -254,6 +254,15 @@ void MainWindow::signalsAndKeys() {
     connect(canvas,&Canvas::sample,this,&MainWindow::inspectPixel);
     connect(canvas,&Canvas::sketch,this,&MainWindow::newFeature);
     connect(canvas,&Canvas::vertexMove,this,&MainWindow::moveVertex);
+    connect(canvas,&Canvas::measurementLayer,this,[this](VectorData measured,QString label){
+        guard(this,[&] {
+            Layer l;l.embedded=true;l.name=label;l.data=std::move(measured);
+            l.symbol.color=QColor("#d66027");l.symbol.fill=.26;l.symbol.outline=2.7;
+            auto next=project;next.active=l.id;next.layers.prepend(std::move(l));
+            setMode(Mode::Explore);commit(std::move(next),"保存测量结果");
+            notify("测量已添加到图层。可在属性表查看数值，保存工程后保留。");
+        });
+    });
     connect(canvas,&Canvas::routePoints,this,[this](QPolygonF pts){
         guard(this,[&]{finishRoute(pts);});
     });

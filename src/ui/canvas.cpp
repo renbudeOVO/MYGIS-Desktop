@@ -4,6 +4,7 @@
 #include "core/geo.h"
 #include "analysis/vector.h"
 #include <QApplication>
+#include <QClipboard>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -110,6 +111,7 @@ Canvas::Canvas(Project& p,QWidget* parent) : QWidget(parent),project(p) {
         try {fit(allBounds(project));} catch(const std::exception& ex) {emit message(QString::fromUtf8(ex.what()));}
     });
     compass=new Compass(this);
+    buildMeasureBox();
 }
 Canvas::~Canvas() {
     if (cancel) cancel->stop=true;
@@ -172,7 +174,8 @@ void Canvas::setMode(Mode next) {
     emit message(instruction(mode));
 }
 void Canvas::clearSketch() {
-    shape.clear();measurement.clear();finished=false;update();
+    shape.clear();measurement.clear();measureData={};finished=false;
+    measureBox->hide();update();
 }
 void Canvas::setCursorForMode() {
     if (panning) setCursor(Qt::ClosedHandCursor);
@@ -237,7 +240,7 @@ void Canvas::paintEvent(QPaintEvent*) {
             p.setPen(QPen(Qt::white,2));p.setBrush(QColor("#007b70"));p.drawEllipse(pos,11,11);
             p.drawText(QRectF(pos.x()-12,pos.y()-12,24,24),Qt::AlignCenter,i?QString::number(i):"起");
         }
-        if (!measurement.isEmpty()) {
+        if (!measurement.isEmpty() && !measureBox->isVisible()) {
             int w=p.fontMetrics().horizontalAdvance(measurement)+22;
             p.setPen(Qt::NoPen);p.setBrush(QColor("#143d46"));
             QRect area((width()-w)/2,height()-62,w,32);
@@ -284,6 +287,8 @@ void Canvas::hit(QPointF screen,Qt::KeyboardModifiers keys) {
 }
 void Canvas::track() {
     if(mode!=Mode::Distance && mode!=Mode::Area) return;
+    if(!finished)measureBox->hide();
+    measureData={};
     auto sample=shape;
     if(!finished && (sample.isEmpty() || sample.last()!=world(mouse))) sample << world(mouse);
     if (sample.size()<2 || (mode==Mode::Area && sample.size()<3)) {measurement.clear();return;}
@@ -296,12 +301,69 @@ void Canvas::track() {
         }
         VectorData temp;temp.crs=project.crs;temp.features.append({geom,{},1});
         auto result=analyzeVector("geometry",temp);
+        if(finished) {
+            if(mode==Mode::Area) {
+                double area=result.features.first().values[1].toDouble();
+                result.fields.append({"公顷",OFTReal});result.fields.append({"亩",OFTReal});
+                result.features[0].values<<area/10000.<<area*.0015;
+            }
+            measureData=result;
+            showMeasurement();
+        }
         const auto& v=result.features[0].values;
         measurement=mode==Mode::Area ? "面积 "+readableArea(v[1].toDouble())+"  ·  周长 "+readableDistance(v[0].toDouble())
                                      : "总长 "+readableDistance(v[0].toDouble());
     } catch (const std::exception& e) {measurement=QString::fromUtf8(e.what());}
 }
 
+void Canvas::buildMeasureBox() {
+    measureBox=panel("floating");measureBox->setParent(this);measureBox->move(14,14);
+    auto* body=column(measureBox,11,7);
+    auto* top=row();
+    top->addWidget(text("椭球测量","label"));top->addStretch();
+    measureUnit=new QComboBox;measureUnit->setObjectName("measureUnit");
+    measureUnit->setMinimumWidth(102);
+    top->addWidget(measureUnit);body->addLayout(top);
+    measureValue=text({},"heading");measureValue->setObjectName("measureResult");
+    measureValue->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    body->addWidget(measureValue);
+    auto* foot=row();
+    auto* copy=button("复制");auto* save=button("存为图层",{},"primary");auto* clear=button("清除");
+    foot->addWidget(copy);foot->addWidget(save);foot->addWidget(clear);body->addLayout(foot);
+    connect(copy,&QPushButton::clicked,this,[this]{
+        QApplication::clipboard()->setText(measureValue->text());emit message("测量结果已复制。");
+    });
+    connect(clear,&QPushButton::clicked,this,[this]{clearSketch();setFocus();emit message(instruction(mode));});
+    connect(save,&QPushButton::clicked,this,[this]{
+        if(!measureData.features.isEmpty())emit measurementLayer(measureData,measureValue->text().section('\n',0,0));
+    });
+    connect(measureUnit,&QComboBox::currentIndexChanged,this,&Canvas::formatMeasurement);
+    measureBox->hide();
+}
+void Canvas::showMeasurement() {
+    {
+        QSignalBlocker block(measureUnit);
+        measureUnit->clear();
+        measureUnit->addItems(mode==Mode::Area?QStringList{"平方米","公顷","亩","平方千米"}:
+                                               QStringList{"米","千米","英尺","海里"});
+        measureUnit->setCurrentIndex(0);
+    }
+    formatMeasurement();measureBox->show();measureBox->raise();
+}
+void Canvas::formatMeasurement() {
+    if(measureData.features.isEmpty()||measureUnit->currentIndex()<0)return;
+    const auto& values=measureData.features[0].values;
+    const double factorsArea[]={1.,.0001,.0015,.000001};
+    const double factorsLine[]={1.,.001,1./.3048,1./1852.};
+    const bool area=mode==Mode::Area;
+    double value=values[area?1:0].toDouble()*(area?factorsArea:factorsLine)[measureUnit->currentIndex()];
+    QString amount=QString::number(value,'f',value>=1000.?2:4);
+    if(amount.size()>14 || (value>0&&value<.0001))amount=QString::number(value,'g',8);
+    auto summary=QString(area?"面积  ":"总长  ")+amount+" "+measureUnit->currentText();
+    if(area)summary+="\n周长  "+readableDistance(values[0].toDouble());
+    measureValue->setText(summary);
+    measureBox->adjustSize();
+}
 void Canvas::acceptSketch() {
     if(mode==Mode::Route){
         if(shape.size()>=2) {auto ordered=shape;clearSketch();emit routePoints(ordered);}

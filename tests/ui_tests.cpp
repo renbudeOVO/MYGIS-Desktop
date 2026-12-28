@@ -230,7 +230,22 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     layerList->command("undo");layerList->command("undo");
     CHECK(selectedLayer(win).data.features.size()==n);
     click(&win,"测距");QTest::mouseClick(map,Qt::LeftButton,{},from);QTest::mouseClick(map,Qt::LeftButton,{},to);
-    QTest::keyClick(map,Qt::Key_Return);capture(&win,"ruler");QTest::keyClick(map,Qt::Key_Escape);
+    QTest::keyClick(map,Qt::Key_Return);capture(&win,"ruler");
+    auto* units=need(map->findChild<QComboBox*>("measureUnit"));
+    CHECK(units->isVisible()&&units->count()==4);
+    units->setCurrentIndex(1);
+    CHECK(need(map->findChild<QLabel*>("measureResult"))->text().contains("千米"));
+    QTest::keyClick(map,Qt::Key_Escape);
+    click(&win,"测面");
+    for(auto point:{from,from+QPoint(135,0),from+QPoint(130,95),from+QPoint(-12,100)})
+        QTest::mouseClick(map,Qt::LeftButton,{},point);
+    QTest::keyClick(map,Qt::Key_Return);units->setCurrentIndex(2);QTest::qWait(60);
+    CHECK(units->currentText()=="亩");capture(&win,"measure-area");
+    click(map,"存为图层");wait(map);
+    auto& area=selectedLayer(win).data;
+    CHECK(area.features.size()==1&&area.fields.size()==4);
+    CHECK(std::abs(area.features[0].values[1].toDouble()*.0015-area.features[0].values[3].toDouble())<1e-6);
+    layerList->command("undo");wait(map);
     layerList->command("new");wait(map);CHECK(win.state().layers.isEmpty());capture(&win,"empty");
     win.close();
 }
