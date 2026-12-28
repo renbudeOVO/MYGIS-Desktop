@@ -20,7 +20,10 @@ Dataset openRaster(const QString& path);
 class RasterInput {
     Dataset native;
     Dataset view;
+    bool geolocated=false;
 public:
+    bool usesLocationArray() const {return geolocated;}
+    GDALDataset* source() const {return native.get();}
     RasterInput(const QString& path,const QString& expected={});
     explicit RasterInput(const RasterInfo& info);
     GDALDataset* get() const {return view?view.get():native.get();}

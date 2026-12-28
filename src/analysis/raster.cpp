@@ -54,8 +54,20 @@ Dataset openRaster(const QString& path) {
 }
 
 RasterInput::RasterInput(const QString& path,const QString& expected):native(openRaster(path)) {
+    double affine[6]{};
+    if(native->GetGeoTransform(affine)!=CE_None &&
+       native->GetMetadataItem("X_DATASET","GEOLOCATION") && native->GetMetadataItem("Y_DATASET","GEOLOCATION")) {
+        // A curvilinear grid cannot be placed on a map with an affine transform.
+        // Use an in-memory nearest-neighbour grid and retain the original handle.
+        QStringList options{"-of","VRT","-geoloc","-r","near","-t_srs","EPSG:4326","-et","0"};
+        int nd=0;
+        auto& band=getBand(*native,1);band.GetNoDataValue(&nd);
+        if(!nd)options<<"-dstalpha";
+        view=warp(*native,{},options);
+        geolocated=true;
+    }
     if(expected.isEmpty())return;
-    const auto* original=native->GetSpatialRef();
+    const auto* original=get()->GetSpatialRef();
     auto sr=parseCrs(expected);
     if(original && (original->IsProjected()||original->IsGeographic())) {
         if(!sr.IsSame(original))
@@ -67,10 +79,10 @@ RasterInput::RasterInput(const QString& path,const QString& expected):native(ope
     view=translate(*native,{},{"-of","VRT","-a_srs",asWkt(sr)});
 }
 RasterInput::RasterInput(const RasterInfo& info):RasterInput(info.path,info.crs) {
-    if(info.width!=native->GetRasterXSize() || info.height!=native->GetRasterYSize()
-            ||info.bands!=native->GetRasterCount())
+    if(info.width!=get()->GetRasterXSize() || info.height!=get()->GetRasterYSize()
+            ||info.bands!=get()->GetRasterCount())
         fail("影像尺寸或波段数量已改变。请重新添加图层。");
-    const auto grid=Grid(*native);
+    const auto grid=Grid(*get());
     if(grid.hasTransform!=info.georeferenced || grid.bounds(info.width,info.height)!=info.bounds ||
        (info.transform.size()==6&&!std::equal(info.transform.cbegin(),info.transform.cend(),grid.gt)))
         fail("影像的空间范围已改变。请重新添加图层。");
@@ -267,13 +279,33 @@ QStringList subdatasets(const QString& path) {
     return result;
 }
 
+namespace {
+struct RasterWarnings {
+    explicit RasterWarnings(QStringList& sink) {
+        CPLPushErrorHandlerEx(&RasterWarnings::record,&sink);
+    }
+    static void CPL_STDCALL record(CPLErr severity,CPLErrorNum code,const char* message) {
+        if(severity!=CE_Warning) {CPLDefaultErrorHandler(severity,code,message);return;}
+        auto* sink=static_cast<QStringList*>(CPLGetErrorHandlerUserData());
+        auto text=QString::fromUtf8(message).left(450);
+        if(text.contains("axis order",Qt::CaseInsensitive))
+            text="地理定位可能异常，文件中的坐标轴顺序与坐标系定义不一致。请核对已知点位置，再叠加或测量。";
+        else text="GDAL 提示  "+text;
+        if(sink && sink->size()<8&&!sink->contains(text))sink->append(text);
+    }
+    ~RasterWarnings(){CPLPopErrorHandler();}
+};
+}
+
 RasterInfo readRaster(const QString& path) {
     RasterInfo info;
+    RasterWarnings warnings(info.warnings);
     info.path=resolveRasterPath(path);
-    auto ds=openRaster(info.path);
+    RasterInput ds(info.path);
+    info.locationArray=ds.usesLocationArray();
     info.width=ds->GetRasterXSize();info.height=ds->GetRasterYSize();
     info.bands=ds->GetRasterCount();
-    info.driver=QString::fromUtf8(ds->GetDriverName());
+    info.driver=QString::fromUtf8(ds.source()->GetDriverName());
     if (info.width<=0 || info.height<=0) fail("栅格尺寸无效。");
     auto grid=Grid(*ds);
     info.georeferenced=grid.hasTransform;

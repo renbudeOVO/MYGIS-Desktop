@@ -90,11 +90,18 @@ QStringList chooseSublayers(QWidget* parent,const QString& path,bool raster) {
     body->addWidget(text("选择要添加的子图层","heading"));
     body->addWidget(text(QFileInfo(path).fileName(),"muted"));
     auto* list=new QListWidget;body->addWidget(list,1);
+    int preferred=0;
+    auto isLocation=[&](const QString& n){
+        auto key=n.section(':',-1).toLower();
+        return raster && QStringList{"lat","lon","latitude","longitude"}.contains(key);
+    };
+    if(raster)for(int i=0;i<names.size();++i)if(!isLocation(names[i])){preferred=i;break;}
     for(int i=0;i<names.size();++i) {
         auto name=names[i];
         if(raster && name.contains("\":"))name=name.section("\":",-1);
+        if(isLocation(names[i]))name+="  ·  经纬度坐标变量";
         auto* item=new QListWidgetItem(name,list);
-        item->setToolTip(names[i]);item->setCheckState(i==0?Qt::Checked:Qt::Unchecked);
+        item->setToolTip(names[i]);item->setCheckState(i==preferred?Qt::Checked:Qt::Unchecked);
     }
     auto* line=row();
     auto* all=button("全选");auto* none=button("全不选");
@@ -354,6 +361,8 @@ void MainWindow::addData(const QStringList& files) {
                         "「"+layer.name+"」没有坐标系信息。请依据数据说明选择它原本使用的坐标系，不能凭数值猜测。此操作只指定含义，不移动坐标。",pref,next.crs.isEmpty());
                     if(raster)layer.image.crs=ref;else layer.data.crs=ref;
                 }
+                if(raster)for(const auto& warning:layer.image.warnings)notices<<layer.name+" · "+warning;
+                if(raster && layer.image.locationArray)notices<<"按定位数组生成 WGS 84 最近邻视图，统计与导出使用校正后的网格。";
                 if(raster && !layer.image.georeferenced)notices<<"「"+layer.name+"」没有地理定位，按像素坐标显示。";
                 checkCompatible(next,layer);
                 if(next.layers.isEmpty() && next.crs.isEmpty())next.crs=layer.crs();

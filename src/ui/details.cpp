@@ -111,8 +111,9 @@ void layerInfo(QWidget* parent,const Layer& l) {
     }
     if(l.raster) {
         add("像元大小",decimal(l.image.pixelWidth)+" × "+decimal(l.image.pixelHeight));
-        add("地理定位",l.image.georeferenced?"已定位":"缺少变换信息，按图像像素显示");
+        add("地理定位",l.image.locationArray?"由定位数组按最近邻校正至 WGS 84，统计和导出使用校正后网格":l.image.georeferenced?"已定位":"缺少变换信息，按图像像素显示");
         add("数据类型",l.image.type);
+        for(const auto& warning:l.image.warnings)box->addWidget(text(warning,"error",true));
     } else {
         add("几何类型",QString::fromUtf8(OGRGeometryTypeToName(l.data.geometryType)));
         add("属性字段",QString::number(l.data.fields.size()));

@@ -11,6 +11,13 @@ void run() {
     QDir src(temp.filePath("独立源"));
     auto input=src.filePath("路口.gpkg");exportVector(points(),input);
     auto img=grid(src.filePath("图像.tif"));
+    {
+        GDALDatasetUniquePtr ds(GDALDataset::Open(img.path.toUtf8(),GDAL_OF_RASTER|GDAL_OF_UPDATE));
+        CHECK(ds&&ds->SetMetadataItem(GDALMD_AREA_OR_POINT,GDALMD_AOP_POINT)==CE_None);
+        CHECK(ds->GetRasterBand(1)->SetScale(.002)==CE_None);
+        CHECK(ds->GetRasterBand(1)->SetOffset(-.1)==CE_None);
+        CHECK(ds->GetRasterBand(1)->SetUnitType("metre")==CE_None);
+    }
     auto a=openLayer(input,false);a.symbol.labelField=0;a.symbol.classifyField=0;
     auto b=openLayer(img.path,true);auto c=b;c.id=QUuid::createUuid();c.visible=false;c.rasterStyle.red=2;
     Project project;project.crs=a.crs();project.layers={a,b,c};project.active=c.id;
@@ -31,6 +38,7 @@ void run() {
     CHECK(restored.sourceWarnings.isEmpty()&&restored.layers.size()==3);
     CHECK(restored.layers[0].embedded&&restored.layers[0].data.features[1].values[0].toString()=="水中");
     CHECK(restored.layers[0].source.isEmpty()&&restored.layers[2].rasterStyle.red==2);
+    CHECK(restored.layers[1].image.scales[0]==.002&&restored.layers[1].image.offsets[0]==-.1);
     CHECK(sampleRaster(restored.layers[1].image,{500045,3299985})[0]==1012);
     CHECK(root.rename("外部位置","独立源"));
     CHECK(QFile::rename(input,src.filePath("原表.gpkg")));
