@@ -24,6 +24,8 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/core/portable.cpp
+  src/core/sources.cpp
   src/core/references.cpp
   src/analysis/route.cpp
   src/analysis/raster_convert.cpp
@@ -98,6 +100,7 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(portable_tests)
   add_gis_test(reference_tests)
   add_gis_test(route_tests)
   add_gis_test(integrity_tests)

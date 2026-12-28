@@ -1,6 +1,7 @@
 #pragma once
 #include <ogr_geometry.h>
 #include <QColor>
+#include <QJsonObject>
 #include <QRectF>
 #include <QSet>
 #include <QString>
@@ -43,7 +44,7 @@ struct RasterInfo {
     double pixelWidth = 0, pixelHeight = 0;
     bool georeferenced = false;
     QVector<double> noData;
-    QVector<double> scales, offsets;
+    QVector<double> scales, offsets,transform;
     bool categorical = false;
 };
 struct RasterStyle {
@@ -83,6 +84,7 @@ struct Layer {
     RasterStyle rasterStyle;
     Symbol symbol;
     QSet<int> selected;
+    QJsonObject sourceState; // observed when loaded, never refreshed behind the user's back
     QString crs() const { return raster ? image.crs : data.crs; }
 };
 using Layers = QVector<Layer>;
@@ -93,5 +95,6 @@ struct Project {
     QString description;
     QStringList history;
     QUuid active;
+    QStringList sourceWarnings; // transient notices for an opened project
 };
 }

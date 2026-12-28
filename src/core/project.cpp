@@ -1,6 +1,7 @@
 #include "core/project.h"
 #include "core/geo.h"
 #include "core/context.h"
+#include "core/sources.h"
 #include "core/vector_io.h"
 #include "analysis/raster.h"
 
@@ -172,6 +173,7 @@ Layer openLayer(const QString& path,bool raster,const QString& sublayer,const QS
         layer.data=readVector(layer.source,{sublayer,layer.encoding,assignCrs,{},{}});
         if (!sublayer.isEmpty()) layer.name=sublayer;
     }
+    layer.sourceState=describeSource(layer);
     return layer;
 }
 
@@ -202,7 +204,8 @@ QJsonObject styleJson(const Layer& l) {
     for(const auto& c:s.palette) colors.append(c.name(QColor::HexArgb));
     return {{"opacity",l.opacity},{"color",s.color.name(QColor::HexArgb)},{"outline",s.outline},
         {"pointSize",s.pointSize},{"fill",s.fill},{"label",s.labelField},{"classify",s.classifyField},
-        {"scheme",s.scheme},{"breaks",breaks},{"categories",QJsonArray::fromStringList(s.categories)},
+        {"labelName",l.data.fields.value(s.labelField).name},{"classifyName",l.data.fields.value(s.classifyField).name},
+        {"classifyType",int(l.data.fields.value(s.classifyField).type)},{"scheme",s.scheme},{"breaks",breaks},{"categories",QJsonArray::fromStringList(s.categories)},
         {"palette",colors},{"red",r.red},{"green",r.green},{"blue",r.blue},{"mode",r.mode},
         {"stretch",r.stretch},{"min",r.minimum},{"max",r.maximum},{"gamma",r.gamma},{"smooth",r.smooth}};
 }
@@ -216,6 +219,15 @@ void applyStyle(Layer& l,const QJsonObject& o) {
     s.pointSize=std::clamp(o["pointSize"].toDouble(4.5),0.5,64.);
     s.fill=std::clamp(o["fill"].toDouble(0.42),0.,1.);
     auto field=[&](const QString& key) {
+        auto name=o[key+"Name"].toString();
+        if(!name.isEmpty()) {
+            for(int i=0;i<l.data.fields.size();++i) {
+                const auto& f=l.data.fields.at(i);
+                if(f.name==name&&(key!="classify" || !o.contains("classifyType") || int(f.type)==o["classifyType"].toInt()))
+                    return i;
+            }
+            return -1;
+        }
         int index=o[key].toInt(-1);
         return index>=0 && index<l.data.fields.size()?index:-1;
     };
@@ -238,12 +250,13 @@ void saveProject(const Project& project,const QString& filename) {
     QJsonArray layers;
     for (const auto& l:project.layers) {
         progress();
-        auto rel=l.source.isEmpty()?QString():file.absoluteDir().relativeFilePath(l.source);
-        if (!l.raster && !l.embedded && rel.isEmpty()) problem("图层没有可引用的文件，请先将结果嵌入工程。");
+        auto rel=l.source.isEmpty()||(l.embedded&&!l.raster)?QString():file.absoluteDir().relativeFilePath(l.source);
+        if ((l.raster||!l.embedded) && rel.isEmpty()) problem("图层没有可引用的文件，请先将结果嵌入工程。");
         QJsonObject entry{{"id",l.id.toString(QUuid::WithoutBraces)},{"name",l.name},{"path",rel},
             {"sublayer",l.sublayer},{"encoding",l.encoding},{"raster",l.raster},{"visible",l.visible},
             {"crs",l.crs()},{"style",styleJson(l)}};
         if(l.embedded && !l.raster) entry["snapshot"]=embedded(l.data);
+        else entry["sourceState"]=l.sourceState.isEmpty()?describeSource(l):l.sourceState;
         layers.append(entry);
     }
     auto r=project.view;
@@ -295,7 +308,18 @@ Project readProject(const QString& filename,const PathMap& replacements) {
             if(!path.isEmpty()) l.source=QDir::cleanPath(base.absoluteFilePath(path));
         } else {
             auto absolute=checkedPath(path,base,replacements);
-            l=openLayer(absolute,entry["raster"].toBool(),entry["sublayer"].toString(),entry["encoding"].toString());
+            auto prior=entry["sourceState"].toObject();
+            auto sub=entry["sublayer"].toString();
+            if(entry["raster"].toBool()&&!prior["subset"].toString().isEmpty()) {
+                auto names=subdatasets(absolute);int found=-1;
+                for(int j=0;j<names.size();++j)
+                    if(describedSubset(names[j],absolute)==prior["subset"].toString()) {found=j;break;}
+                if(found<0)problem("图层「"+name+"」的原始子数据集已不存在。请检查数据源。");
+                sub=QString::number(found);
+            }
+            l=openLayer(absolute,entry["raster"].toBool(),sub,entry["encoding"].toString());
+            auto changes=changedSource(l,prior);
+            if(!changes.isEmpty())p.sourceWarnings<<name+"  ·  "+changes.join("、");
             if (l.crs().isEmpty() && !crs.isEmpty()) {
                 if (l.raster) l.image.crs=canonicalCrs(crs);else l.data.crs=canonicalCrs(crs);
             } else if(!crs.isEmpty() && !sameCrs(l.crs(),crs)) {

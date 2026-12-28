@@ -86,7 +86,7 @@ void MainWindow::setupHeader(QVBoxLayout* root) {
         {"layers","打开练习地图","sample"}});
     recent=popup->addMenu("最近打开");
     connect(recent,&QMenu::aboutToShow,this,&MainWindow::updateRecent);
-    menuActions(popup,{{},{"save","保存工程             Ctrl+S","save"},{"save","工程另存为","saveas"},
+    menuActions(popup,{{},{"save","保存工程             Ctrl+S","save"},{"save","工程另存为","saveas"},{"folder","打包工程与数据","pack"},
         {"target","坐标换算与定位    Ctrl+G","coordinates"},{"export","导出当前图层","export"},{"print","地图排版与输出","layout"},{},{"remove","退出","quit"}});
     file->setMenu(popup);file->setPopupMode(QToolButton::InstantPopup);line->addWidget(file);
     saveAction=tool("save","保存","保存工程  Ctrl+S","nav");line->addWidget(saveAction);
@@ -480,6 +480,7 @@ void MainWindow::command(const QString& action) {
         if(action=="sample"){newProject(true);return;}
         if(action=="open"){chooseProject();return;}
         if(action=="import"){chooseData();return;}
+        if(action=="pack"){pack();return;}
         if(action=="save" || action=="saveas"){save(action=="saveas");return;}
         if(action=="help"){help();return;}
         if(action=="undo"){undo.undo();return;}

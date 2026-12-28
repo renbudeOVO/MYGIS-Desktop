@@ -93,6 +93,7 @@ class MainWindow final: public QMainWindow {
 
     bool approveReplace();
     bool save(bool as=false);
+    void pack();
     bool load(const QString& path,bool recovery=false);
     void recoverIfNeeded();
     void autosaveDraft();

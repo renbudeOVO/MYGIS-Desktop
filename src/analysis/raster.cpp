@@ -71,7 +71,8 @@ RasterInput::RasterInput(const RasterInfo& info):RasterInput(info.path,info.crs)
             ||info.bands!=native->GetRasterCount())
         fail("影像尺寸或波段数量已改变。请重新添加图层。");
     const auto grid=Grid(*native);
-    if(grid.hasTransform!=info.georeferenced || grid.bounds(info.width,info.height)!=info.bounds)
+    if(grid.hasTransform!=info.georeferenced || grid.bounds(info.width,info.height)!=info.bounds ||
+       (info.transform.size()==6&&!std::equal(info.transform.cbegin(),info.transform.cend(),grid.gt)))
         fail("影像的空间范围已改变。请重新添加图层。");
 }
 
@@ -276,6 +277,7 @@ RasterInfo readRaster(const QString& path) {
     if (info.width<=0 || info.height<=0) fail("栅格尺寸无效。");
     auto grid=Grid(*ds);
     info.georeferenced=grid.hasTransform;
+    for(double value:grid.gt)info.transform<<value;
     info.bounds=grid.bounds(info.width,info.height);
     if (!validRect(info.bounds)) fail("栅格范围无效，请检查地理配准。");
     info.pixelWidth=std::hypot(grid.gt[1],grid.gt[4]);

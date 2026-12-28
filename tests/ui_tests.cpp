@@ -183,6 +183,20 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     plan("print",{},680);layerList->command("layout");
     plan("batch");layerList->command("batch");
     plan("history");layerList->command("history");
+    QTimer::singleShot(90,qApp,[file]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="missing packaging dialog";return;}
+        try {
+            need(dialog->findChild<QLineEdit*>("packageParent"))->setText(QFileInfo(file).absolutePath());
+            need(dialog->findChild<QLineEdit*>("packageName"))->setText("移动工程");
+            need(dialog->findChild<QCheckBox*>("openPackage"))->setChecked(false);
+            capture(dialog,"share");click(dialog,"开始打包");
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    layerList->command("pack");
+    CHECK(failure.isEmpty());
+    auto share=readProject(QFileInfo(file).absoluteDir().filePath("移动工程/移动工程.mygis"));
+    CHECK(share.layers.size()==layerCount &&share.sourceWarnings.isEmpty());
     plan("convert");tools->open("convert");
     QTimer::singleShot(100,qApp,[] {
         auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());

@@ -5,6 +5,12 @@
 #include "ui/dialogs.h"
 #include "core/context.h"
 #include "core/project.h"
+#include "core/sources.h"
+#include "core/portable.h"
+#include <QCheckBox>
+#include <QDesktopServices>
+#include <QLineEdit>
+#include <QRegularExpression>
 #include "core/geo.h"
 #include "core/demo.h"
 #include "core/vector_io.h"
@@ -178,12 +184,17 @@ bool MainWindow::load(const QString& path,bool recovery) {
         }catch(const Cancelled&){return false;}
         catch(const std::exception& ex){warn(this,QString::fromUtf8(ex.what()),"无法打开工程");return false;}
     }
+    if(!next.sourceWarnings.isEmpty()) {
+        auto list=next.sourceWarnings.mid(0,8).join("\n");
+        if(next.sourceWarnings.size()>8)list+=QString("\n还有 %1 个图层。").arg(next.sourceWarnings.size()-8);
+        if(!confirm(this,"外部数据有变化",list+"\n\n确认后会读取当前文件。请核对标注、符号和影像波段，已有分析结果不会自动更新。","按当前数据打开"))return false;
+    }
     clearDraft();undo.clear();project=std::move(next);demo=false;
     const bool legacy=path.endsWith(".txt",Qt::CaseInsensitive);
     filename=recovery||legacy?QString{}:QFileInfo(path).absoluteFilePath();
     if(!recovery)recordRecent(path);
     else recoveredFrom=path;
-    if(recovery||legacy||!replacements.isEmpty())undo.resetClean();
+    if(recovery||legacy||!replacements.isEmpty()||!project.sourceWarnings.isEmpty())undo.resetClean();
     setMode(Mode::Explore);refresh(true);viewChanged=false;
     if(recovery)notify("已恢复上次工作。请用 Ctrl+S 另存工程。",7000);
     else if(legacy)notify("已导入旧版工程。保存时会生成新的 .mygis 文件。");
@@ -203,12 +214,63 @@ bool MainWindow::save(bool as) {
         target=path;
     }
     const auto snapshot=project;
+    const auto changed=changedFiles(snapshot);
+    if(!changed.isEmpty()&&!confirm(this,"引用的数据有变化",changed.mid(0,8).join("\n")+
+        "\n\n工程仍将引用外部文件。若要保留当前矢量内容，请取消并在工程菜单中选择「打包工程与数据」。","保留外部引用"))return false;
     if(!tryTask(this,"保存工程",[&]{saveProject(snapshot,target);}))return false;
     filename=target;recordRecent(filename);
     undo.setClean();demo=false;viewChanged=false;clearDraft();updateTitle();
     notify("工程已保存。外部图层仍引用原文件，请一并保留。");
     return true;
 }
+void MainWindow::pack() {
+    if(project.layers.isEmpty()){notify("请先添加图层。");return;}
+    QDialog dialog(this);dialog.setWindowTitle("打包工程与数据 · MYGIS");dialog.setMinimumWidth(485);
+    auto* body=column(&dialog,20,12);
+    auto* header=row();header->addWidget(glyph("folder","#118574",24));
+    header->addWidget(text("打包工程与数据","title"));header->addStretch();body->addLayout(header);
+    body->addWidget(text("生成可移动的新文件夹。矢量及其属性嵌入工程，栅格按原精度复制为 GeoTIFF，保留样式与地图视野。","muted",true));
+    auto* form=new QFormLayout;form->setVerticalSpacing(10);
+    auto* folder=new QLineEdit(filename.isEmpty()?lastFolder():QFileInfo(filename).absolutePath());
+    folder->setObjectName("packageParent");
+    auto* choose=button("浏览");auto* path=row();path->addWidget(folder,1);path->addWidget(choose);
+    form->addRow("保存到",path);
+    auto* name=new QLineEdit(filename.isEmpty()?(demo?"青屿湾":"我的地图"):QFileInfo(filename).completeBaseName()+"_工程包");
+    name->setObjectName("packageName");form->addRow("新文件夹",name);body->addLayout(form);
+    int hidden=int(std::count_if(project.layers.cbegin(),project.layers.cend(),[](const Layer& l){return !l.visible;}));
+    auto* all=new QCheckBox(QString("包含 %1 个隐藏图层").arg(hidden));all->setChecked(true);all->setVisible(hidden>0);
+    auto* history=new QCheckBox("附带操作历史（可能包含数据名称和坐标）");
+    history->setEnabled(!project.history.isEmpty());body->addWidget(all);body->addWidget(history);
+    auto* open=new QCheckBox("保存后打开文件夹");open->setChecked(true);open->setObjectName("openPackage");body->addWidget(open);
+    body->addWidget(text("会复制所含图层的全部要素。分享前请检查属性中的私人信息和数据授权。","muted",true));
+    auto* foot=row();foot->addStretch();auto* cancel=button("取消");auto* go=button("开始打包","save","primary");
+    foot->addWidget(cancel);foot->addWidget(go);body->addLayout(foot);
+    connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
+    connect(choose,&QPushButton::clicked,&dialog,[&] {
+        auto dir=QFileDialog::getExistingDirectory(&dialog,"选择存放工程包的文件夹",folder->text());
+        if(!dir.isEmpty())folder->setText(dir);
+    });
+    connect(go,&QPushButton::clicked,&dialog,[&] {
+        guard(&dialog,[&] {
+            auto leaf=name->text().trimmed();
+            if(leaf.isEmpty()||leaf.endsWith('.')||leaf.contains(QRegularExpression(R"re([<>:"/\\|?*])re")))
+                problem("请输入合法的新文件夹名称。");
+            QDir dir(folder->text().trimmed());
+            if(!dir.isAbsolute()||!dir.exists())problem("请选择有效的存放目录。");
+            auto dest=dir.absoluteFilePath(leaf);
+            if(QFileInfo::exists(dest))problem("这里已有同名文件或文件夹。请换一个名称。");
+            PackOptions opts{all->isChecked(),history->isChecked()};
+            auto snapshot=project;snapshot.view=canvas->view();
+            QString saved;
+            if(!tryTask(&dialog,"打包并验证工程",[&]{saved=packProject(snapshot,dest,opts);}))return;
+            dialog.accept();
+            notify("工程包已保存。复制整个文件夹即可在另一台电脑打开。",6500);
+            if(open->isChecked())QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(saved).absolutePath()));
+        });
+    });
+    dialog.exec();
+}
+
 void MainWindow::clearDraft() {
     autosave.stop();
     if(!recoveryFile.isEmpty())QFile::remove(recoveryFile);
