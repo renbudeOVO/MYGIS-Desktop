@@ -202,7 +202,7 @@ void ToolDialog::createInputs() {
             item->setFlags(item->flags()&~Qt::ItemIsDropEnabled);
             item->setCheckState(l.image.bands==1 || id=="mosaic" ? Qt::Checked:Qt::Unchecked);
         }
-        form->addRow(text("勾选参与处理的文件，拖动改变顺序。第一行作为基准。","muted",true));
+        form->addRow(text("勾选参与处理的文件，拖动改变顺序。首个勾选项作为基准。","muted",true));
         form->addRow(sources);
         if(id=="stack") {
             auto* preview=button("预览前三个波段的 RGB 组合","image");

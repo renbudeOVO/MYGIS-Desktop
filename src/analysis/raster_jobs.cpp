@@ -150,6 +150,7 @@ Dataset stack(GDALDataset& first,const QString& result,const RasterJob& job) {
     GDALDataType type=GDT_Unknown;
     int hasND=0;
     double noData=missing;
+    bool sharedMask=false;
     for(int i=0;i<job.paths.size();++i) {
         RasterInput ds(job.paths.at(i),job.inputCrs.value(i));
         if (!gridEqual(first,*ds)) fail("第 "+QString::number(i+1)+" 个文件与基准网格不同。请先对齐，再合成。");
@@ -161,8 +162,9 @@ Dataset stack(GDALDataset& first,const QString& result,const RasterJob& job) {
         if (type!=band.GetRasterDataType()) fail("波段数据类型不同。请先用格式转换统一精度。");
         if (ok!=hasND || (ok && nd!=noData && !(std::isnan(nd)&&std::isnan(noData))))
             fail("波段的无效值不同，单个 GeoTIFF 不能安全合并。请先统一 NoData。");
-        if (band.GetMaskFlags() & (GMF_ALPHA|GMF_PER_DATASET))
-            fail("当前波段含外部或透明掩膜。请先转为带统一 NoData 的波段。");
+        if(band.GetMaskFlags()&GMF_ALPHA || band.GetColorInterpretation()==GCI_AlphaBand)
+            fail("输入带有透明通道，请先用格式转换把透明区转为统一的 NoData。");
+        if(!(band.GetMaskFlags()&(GMF_ALL_VALID|GMF_NODATA)))sharedMask=true;
         ids.append(id);files.push_back(std::move(ds));
     }
     auto opts=arguments({"COMPRESS=DEFLATE","TILED=YES","BIGTIFF=IF_SAFER","INTERLEAVE=BAND"});
@@ -172,6 +174,27 @@ Dataset stack(GDALDataset& first,const QString& result,const RasterJob& job) {
     Grid grid(first);
     if (grid.hasTransform) check(out->SetGeoTransform(grid.gt),"无法写入定位。");
     if (first.GetSpatialRef()) check(out->SetSpatialRef(first.GetSpatialRef()),"无法写入坐标系。");
+    if(sharedMask){
+        check(out->CreateMaskBand(GMF_PER_DATASET),"创建合成有效区失败。");
+        auto* target=getBand(*out,1).GetMaskBand();
+        if(!target)fail("无法写入结果掩膜。");
+        forTiles(first,[&](Tile t){
+            std::vector<GByte> reference(size_t(t.w)*t.h),valid(reference.size());
+            for(int i=0;i<ids.size();++i){
+                auto& band=getBand(*files[i],ids[i]);
+                if(band.GetMaskFlags()&(GMF_ALL_VALID|GMF_NODATA)) std::fill(valid.begin(),valid.end(),255);
+                else{
+                    auto* mask=band.GetMaskBand();
+                    if(!mask)fail("无法读取原始有效区。");
+                    check(mask->RasterIO(GF_Read,t.x,t.y,t.w,t.h,valid.data(),t.w,t.h,GDT_Byte,0,0),"读取原始有效区失败。");
+                    for(auto& v:valid)if(v)v=255;
+                }
+                if(i==0)reference=valid;
+                else if(valid!=reference)fail("各波段的有效区掩膜不同。请通过格式转换将空白替换为同一 NoData，再合成波段。");
+            }
+            check(target->RasterIO(GF_Write,t.x,t.y,t.w,t.h,reference.data(),t.w,t.h,GDT_Byte,0,0),"保存合成有效区失败。");
+        });
+    }
     int bytes=GDALGetDataTypeSizeBytes(type);
     const double total=double(first.GetRasterXSize())*first.GetRasterYSize()*ids.size();
     double done=0;
@@ -194,107 +217,6 @@ Dataset stack(GDALDataset& first,const QString& result,const RasterJob& job) {
         });
     }
     return out;
-}
-
-Dataset mosaic(GDALDataset& first,const QString& path,const RasterJob& job) {
-    if (job.paths.size()<2) fail("镶嵌需要至少两幅影像。");
-    if (!first.GetSpatialRef()) fail("镶嵌前请指定影像坐标系。");
-    std::vector<RasterInput> inputs;
-    std::vector<GDALDatasetH> handles;
-    for (int j=0;j<job.paths.size();++j) {
-        RasterInput ds(job.paths.at(j),job.inputCrs.value(j));
-        if (!ds->GetSpatialRef() || ds->GetRasterCount()!=first.GetRasterCount())
-            fail("镶嵌需要各影像都带有坐标系且波段数量相同。");
-        for(int i=1;i<=first.GetRasterCount();++i)
-            if (getBand(*ds,i).GetRasterDataType()!=getBand(first,i).GetRasterDataType())
-                fail("镶嵌前请先统一影像数据类型。");
-        handles.push_back(ds.get());
-        inputs.push_back(std::move(ds));
-    }
-    QStringList args{"-of","GTiff","-r",job.resampling,"-t_srs",asWkt(*first.GetSpatialRef())};
-    if (job.resolution>0) args<<"-tr"<<number(job.resolution)<<number(job.resolution);
-    int nd=0;getBand(first,1).GetNoDataValue(&nd);
-    if(!nd) args<<"-dstalpha";
-    auto options=arguments(args+tiled);
-    std::unique_ptr<GDALWarpAppOptions,decltype(&GDALWarpAppOptionsFree)> opt(
-        GDALWarpAppOptionsNew(options.List(),nullptr),GDALWarpAppOptionsFree);
-    if (!opt) fail("镶嵌参数无效。",true);
-    GDALWarpAppOptionsSetProgress(opt.get(),reportGdal,nullptr);
-    Dataset out(GDALDataset::FromHandle(GDALWarp(path.toUtf8(),nullptr,int(handles.size()),handles.data(),opt.get(),nullptr)));
-    if (!out) fail("镶嵌失败，请检查影像和输出空间。",true);
-    return out;
-}
-
-// Preserve source pixel centres, including on non-square, offset grids.
-struct PixelWindow {
-    int x,y,w,h;
-    QRectF area;
-};
-PixelWindow snapped(GDALDataset& src,const Grid& grid,const QRectF& intersect) {
-    int x0=std::max(0,int(std::floor((intersect.left()-grid.gt[0])/grid.gt[1]+1e-8)));
-    int y0=std::max(0,int(std::floor((intersect.bottom()-grid.gt[3])/grid.gt[5]+1e-8)));
-    int x1=std::min(src.GetRasterXSize(),int(std::ceil((intersect.right()-grid.gt[0])/grid.gt[1]-1e-8)));
-    int y1=std::min(src.GetRasterYSize(),int(std::ceil((intersect.top()-grid.gt[3])/grid.gt[5]-1e-8)));
-    if(x1<=x0 || y1<=y0) fail("裁剪范围小于一个像元。");
-    return {x0,y0,x1-x0,y1-y0,QRectF(grid.gt[0]+x0*grid.gt[1],grid.gt[3]+y1*grid.gt[5],
-                    (x1-x0)*grid.gt[1],(y0-y1)*grid.gt[5])};
-}
-
-Dataset spatial(GDALDataset& src,const QString& path, const RasterJob& job) {
-    QStringList args{"-of","GTiff","-r",job.op=="mask"?"near":job.resampling};
-    const auto* sr=src.GetSpatialRef();
-    if (!sr) fail("该图层缺少坐标系，无法执行地理变换。请先指定源坐标系。");
-    int hasND=0; getBand(src,1).GetNoDataValue(&hasND);
-    QTemporaryDir maskDir;
-    if (job.op=="clip") {
-        auto area=job.extent;
-        auto source=asWkt(*sr);
-        if (!job.extentCrs.isEmpty()) area=Transform(job.extentCrs,source)(area);
-        auto grid=Grid(src);
-        auto intersect=area.intersected(grid.bounds(src.GetRasterXSize(),src.GetRasterYSize()));
-        if (!validRect(intersect)) fail("裁剪框与栅格没有交集。");
-        if (grid.gt[1]>0 && grid.gt[5]<0 && grid.gt[2]==0 && grid.gt[4]==0) {
-            const auto w=snapped(src,grid,intersect);
-            QStringList window{"-of","GTiff","-srcwin",QString::number(w.x),QString::number(w.y),
-                QString::number(w.w),QString::number(w.h)};
-            return translate(src,path,window+tiled);
-        }
-        args+=extentArgs(intersect);
-    } else if (job.op=="mask") {
-        if(job.mask.features.isEmpty() || job.mask.crs.isEmpty()) fail("请选择带坐标系的面图层。");
-        if (!maskDir.isValid()) fail("无法创建临时遮罩。");
-        auto cut=project(job.mask,*sr);
-        for(const auto& f:cut.features)
-            if(!present(f.geom) || f.geom->getDimension()!=2 || !f.geom->IsValid())
-                fail("遮罩必须为有效的面，请先检查或修复几何。");
-        auto mask=maskDir.filePath("mask.gpkg");
-        exportVector(cut,mask);
-        Grid grid(src);
-        auto intersection=extentOf(cut).intersected(grid.bounds(src.GetRasterXSize(),src.GetRasterYSize()));
-        if (!validRect(intersection))fail("面图层与栅格没有交集。");
-        args<<"-cutline"<<mask;
-        if(grid.gt[1]>0 && grid.gt[5]<0 && grid.gt[2]==0 && grid.gt[4]==0) {
-            auto w=snapped(src,grid,intersection);
-            args+=extentArgs(w.area);
-            args<<"-ts"<<QString::number(w.w)<<QString::number(w.h);
-        }else args+=extentArgs(intersection);
-    } else if (job.op=="align") {
-        RasterInput ref(job.otherPath,job.otherCrs);
-        auto grid=Grid(*ref);
-        if (!ref->GetSpatialRef() || grid.gt[2]!=0 || grid.gt[4]!=0 || grid.gt[1]<=0 || grid.gt[5]>=0)
-            fail("参考栅格应具有投影信息且正北朝上。");
-        args<<"-t_srs";
-        args<<asWkt(*ref->GetSpatialRef());
-        args+=extentArgs(grid.bounds(ref->GetRasterXSize(),ref->GetRasterYSize()));
-        args<<"-ts"<<QString::number(ref->GetRasterXSize())<<QString::number(ref->GetRasterYSize());
-    } else if (job.op=="reproject") {
-        args<<"-t_srs"<<asWkt(parseCrs(job.targetCrs));
-    } else if (job.op=="resample") {
-        if (!(job.resolution>0 && std::isfinite(job.resolution))) fail("像元大小必须大于 0。");
-        args<<"-tr"<<number(job.resolution)<<number(job.resolution);
-    } else fail("未知的空间变换。");
-    if (!hasND && job.op!="resample") args<<"-dstalpha";
-    return warp(src,path,args+tiled);
 }
 
 void verifyAndPublish(Dataset& out,NewDataset& target,const RasterJob& job) {
