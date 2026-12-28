@@ -29,13 +29,19 @@ struct Link {
     int source,allowed;
     double speed;
     QString level;
+    bool start=false,end=false;
     std::vector<Cut> splits;
     void split(double t,int stop=-1) {
         if(t>=-epsilon&&t<=1+epsilon)splits.push_back({std::clamp(t,0.,1.),stop});
     }
 };
 struct Edge {int to,source;double meters,seconds;};
-struct Node {QPointF xy,lonlat;std::vector<Edge> edges;};
+struct Node {
+    QPointF xy,lonlat;
+    std::vector<Edge> edges;
+    QString level;
+    QPointF extension; // unit vector pointing out of a polyline endpoint, or zero for interior nodes
+};
 
 // Optional planar noding. There is no implied connection between the
 // interiors of two crossing roads unless the user explicitly requests one.
@@ -56,13 +62,13 @@ void intersect(Link& a,Link& b) {
 struct Network {
     Transform toWgs;
     geod_geodesic earth{};
-    double tolerance;
+    double tolerance,exact;
     std::vector<Node> nodes;
     QHash<std::pair<qint64,qint64>,QVector<int>> bins;
-    Network(const OGRSpatialReference& sr,double radius):toWgs(sr,parseCrs("4326")),tolerance(radius) {
+    Network(const OGRSpatialReference& sr,double radius):toWgs(sr,parseCrs("4326")),tolerance(radius),exact(1e-7/sr.GetLinearUnits()) {
         geod_init(&earth,6378137.,1./298.257223563);
     }
-    int node(QPointF xy,bool merge=true) {
+    int node(QPointF xy,bool merge,const QString& level,QPointF extension) {
         double fx=std::floor(xy.x()/tolerance),fy=std::floor(xy.y()/tolerance);
         if(std::abs(fx)>9e18||std::abs(fy)>9e18||!std::isfinite(fx)||!std::isfinite(fy))
             problem("道路出现无效坐标，请检查投影和几何。");
@@ -75,7 +81,22 @@ struct Network {
                 if(cell==bins.cend())continue;
                 for(int id:*cell) {
                     double gap=norm(nodes[id].xy-xy);
-                    if(gap<=best){nearId=id;best=gap;}
+                    if(gap>best)continue;
+                    const auto& prior=nodes[id];
+                    const bool endpoints=!extension.isNull()&&!prior.extension.isNull();
+                    // Shared endpoints can connect a bridge to its approach. Intermediate
+                    // vertices at two different heights must not form an interchange.
+                    if(prior.level!=level && !(endpoints&&gap<=exact))continue;
+                    if(gap>exact) {
+                        if(!endpoints)continue;
+                        auto gapVector=(prior.xy-xy)/gap;
+                        // Repair end gaps only in the direction of the road. A large
+                        // tolerance alone cannot create a lateral U-turn across a divider.
+                        auto facing=QPointF::dotProduct(extension,gapVector);
+                        auto other=QPointF::dotProduct(prior.extension,-gapVector);
+                        if(std::max(facing,other)<.7071||std::min(facing,other)<-.2)continue;
+                    }
+                    nearId=id;best=gap;
                 }
             }
             if(nearId>=0)return nearId;
@@ -84,7 +105,7 @@ struct Network {
         auto ll=toWgs(xy);
         if(!std::isfinite(ll.x())||!std::isfinite(ll.y())||std::abs(ll.y())>90.)
             problem("道路超出坐标系的有效范围。");
-        nodes.push_back({xy,ll,{}});
+        nodes.push_back({xy,ll,{},level,extension});
         if(merge)bins[{x,y}].append(id);
         return id;
     }
@@ -200,7 +221,7 @@ RouteResult shortestPath(const VectorData& lines,const QVector<QPointF>& stops,
                     QPointF a(line.getX(k-1),line.getY(k-1)),b(line.getX(k),line.getY(k));
                     double d=norm(b-a);
                     if(!std::isfinite(d))problem("路网中包含无效坐标。");
-                    if(d*units>1e-8)links.push_back({a,b,i,allowed,speed,level,{}});
+                    if(d*units>1e-8)links.push_back({a,b,i,allowed,speed,level,k==1,k==line.getNumPoints()-1,{}});
                 }
             }else if(OGR_GT_IsSubClassOf(geom.getGeometryType(),wkbGeometryCollection)) {
                 const auto& group=*geom.toGeometryCollection();
@@ -254,7 +275,10 @@ RouteResult shortestPath(const VectorData& lines,const QVector<QPointF>& stops,
             if(previous<0||cut.t-last>epsilon) {
                 auto xy=l.a+cut.t*(l.b-l.a);
                 bool junction=cut.t<=epsilon||cut.t>=1-epsilon||o.connectCrossings;
-                int current=net.node(xy,junction);
+                QPointF extension;
+                if(cut.t<=epsilon&&l.start)extension=(l.a-l.b)/norm(l.a-l.b);
+                if(cut.t>=1-epsilon&&l.end)extension=(l.b-l.a)/norm(l.b-l.a);
+                int current=net.node(xy,junction,l.level,extension);
                 if(previous>=0)net.connect(previous,current,l);
                 last=cut.t;previous=current;
             }

@@ -51,6 +51,16 @@ void synthetic() {
     o.joinTolerance=.1;
     CHECK(solve(turn).meters>250);
     o.both={"F"};FAILS(solve(turn));
+    o=RouteOptions{};o.joinTolerance=15;o.level=1;
+    lines.features[0].geom=geometry("LINESTRING(500000 0,500050 0,500100 0)");
+    lines.features[1].geom=geometry("LINESTRING(500100 12,500050 12,500000 12)");
+    FAILS(solve({{500020,0},{500080,12}}));
+    lines.features[1].geom=geometry("LINESTRING(500050 -100,500050 0,500050 100)");
+    lines.features[1].values[1]=1;
+    o.connectCrossings=true;
+    FAILS(solve(turn));
+    lines.features[1].values[1]=0;
+    CHECK(solve(turn).meters>150);
 }
 
 void external() {
