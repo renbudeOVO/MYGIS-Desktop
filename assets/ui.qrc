@@ -2,5 +2,6 @@
  <file>brand.svg</file>
  <file>tick.svg</file>
  <file>down.svg</file>
+ <file>up.svg</file>
  <file>style.qss</file>
 </qresource></RCC>

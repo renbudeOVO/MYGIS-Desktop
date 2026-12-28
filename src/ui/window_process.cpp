@@ -13,6 +13,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QUndoView>
 
 namespace mygis {
@@ -75,7 +76,10 @@ void MainWindow::process(const QString& id,const QRectF& clip) {
         return;
     }
     Project scene=project;scene.view=canvas->view();
+    if(id=="rclip" && clip.isValid() && !clipSource.isNull())scene.active=clipSource;
     ToolDialog dialog(this,scene,id,clip);
+    if(id=="rclip" && clip.isValid() && !clipDestination.isEmpty())
+        if(auto* field=dialog.findChild<QLineEdit*>("outputFile"))field->setText(clipDestination);
     while(dialog.exec()==QDialog::Accepted) {
         auto req=dialog.request;
         OperationResult result;
@@ -112,6 +116,8 @@ void MainWindow::process(const QString& id,const QRectF& clip) {
         return;
     }
     if(dialog.drawClip) {
+        clipSource=dialog.request.first;
+        clipDestination=dialog.request.raster.output;
         setMode(Mode::Clip);
         notify("拖动选择裁剪区域，按 Esc 取消。");
     }

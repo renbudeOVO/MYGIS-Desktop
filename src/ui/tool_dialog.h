@@ -20,13 +20,16 @@ class ToolDialog final : public QDialog {
     QVBoxLayout* content=nullptr;
     QFormLayout* form=nullptr;
     QComboBox *a=nullptr,*b=nullptr,*bandA=nullptr,*bandB=nullptr,*field=nullptr,*crs=nullptr;
+    QComboBox *nullMode=nullptr,*preset=nullptr;
     QComboBox *format=nullptr,*type=nullptr,*resampling=nullptr,*storage=nullptr;
     QLineEdit *output=nullptr,*expression=nullptr,*name=nullptr;
+    QDoubleSpinBox *factorB=nullptr,*offsetB=nullptr;
     QDoubleSpinBox *value=nullptr,*factor=nullptr,*offset=nullptr,*noData=nullptr;
-    QCheckBox *onlyA=nullptr,*onlyB=nullptr,*repair=nullptr,*byte=nullptr,*pyramids=nullptr,*setNoData=nullptr;
+    QCheckBox *onlyA=nullptr,*onlyB=nullptr,*repair=nullptr,*byte=nullptr,*pyramids=nullptr,*independent=nullptr;
     QListWidget* sources=nullptr;
     QLabel *info=nullptr,*warning=nullptr;
-    QString extension;
+    QString lastPath,lastBandOrder,lastTitle,extension;
+    void calibrationPreset();
     QString baseName;
     void group(const QString& title);
     QComboBox* layerBox(bool raster,bool second);

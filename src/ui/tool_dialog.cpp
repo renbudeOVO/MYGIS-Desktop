@@ -126,7 +126,7 @@ ToolDialog::ToolDialog(QWidget* parent,const Project& p,QString key,QRectF exten
     if(a)connect(a,&QComboBox::currentIndexChanged,this,&ToolDialog::updateInputs);
     if(b)connect(b,&QComboBox::currentIndexChanged,this,&ToolDialog::updateInputs);
     if(format)connect(format,&QComboBox::currentIndexChanged,this,&ToolDialog::updateOutput);
-    updateInputs();updateOutput();
+    updateInputs();
     int available=screen()->availableGeometry().height();
     resize(550,std::clamp(inner->sizeHint().height()+header->sizeHint().height()+85,400,std::max(430,available-100)));
 }
@@ -142,6 +142,7 @@ void ToolDialog::group(const QString& title) {
 
 QComboBox* ToolDialog::layerBox(bool raster,bool second) {
     auto* box=combo();
+    box->setObjectName(second?"secondaryLayer":"primaryLayer");
     int best=-999;
     int idx=-1;
     for(const auto& l:project.layers) {
@@ -160,7 +161,8 @@ QComboBox* ToolDialog::layerBox(bool raster,bool second) {
             if (l.name.contains("地块"))score+=8;
         }
         if (terrainOp(id) && (l.name.contains("DEM",Qt::CaseInsensitive) || l.name.contains("高程")))score+=10;
-        if (raster && bandPair(id) && a && second && l.id==a->currentData().toUuid()) score+=10;
+        if (raster && bandPair(id) && a && second && l.id==a->currentData().toUuid())
+            score+=l.image.bands>=2?10:-30;
         if (raster && bandPair(id) && l.image.bands>=4) score+=4;
         if (score>best){best=score;idx=box->count()-1;}
     }
@@ -195,7 +197,7 @@ void ToolDialog::createInputs() {
     }
     if (ras && (bandPair(id)||terrainOp(id)||id=="extract"||id=="zonal"||id=="sample"||
                 id=="reclass"||id=="scale"||id=="equalize")) {
-        bandA=combo();form->addRow(bandPair(id)?roleA(id):"波段",bandA);
+        bandA=combo();bandA->setObjectName("bandA");form->addRow(bandPair(id)?roleA(id):"波段",bandA);
     }
     if (pairOperation(id)||usesMask(id)||bandPair(id)||id=="align") {
         const bool otherRaster=bandPair(id)||id=="align";
@@ -205,7 +207,7 @@ void ToolDialog::createInputs() {
         if(!otherRaster) {
             onlyB=new QCheckBox("仅使用参照图层中的选中要素");form->addRow({},onlyB);
         }
-        if(bandPair(id)) {bandB=combo();form->addRow(roleB(id),bandB);}
+        if(bandPair(id)) {bandB=combo();bandB->setObjectName("bandB");form->addRow(roleB(id),bandB);}
     }
     info=text({},"muted",true);form->addRow(info);
     if((!ras || usesMask(id)) && !QStringList{"repair","reproject","explode"}.contains(id)) {
@@ -249,23 +251,33 @@ void ToolDialog::createOptions() {
         auto* layout=row();
         layout->addWidget(text(clip.isValid()?"已选地图矩形":"当前地图视野","notice"),1);
         auto* draw=button("地图框选","select");layout->addWidget(draw);form->addRow(layout);
-        connect(draw,&QPushButton::clicked,this,[this]{drawClip=true;reject();});
+        connect(draw,&QPushButton::clicked,this,[this]{request.first=a->currentData().toUuid();request.raster.output=output->text();drawClip=true;reject();});
     }
     if (bandPair(id) || id=="scale") {
-        group("运算前定标");
-        auto* pair=row();factor=number(-1e10,1e10,1,10);offset=number(-1e10,1e10,0,8);
-        pair->addWidget(text("乘数","muted"));pair->addWidget(factor,1);
-        pair->addWidget(text("偏移","muted"));pair->addWidget(offset,1);
-        form->addRow(pair);
-        auto* preset=combo();
-        preset->addItem("使用原始值或自填参数");preset->addItem("Landsat Collection 2 L2 · 地表反射率");
-        preset->addItem("反射率 × 0.0001，无附加偏移");
-        form->addRow("填入预设",preset);
-        connect(preset,&QComboBox::currentIndexChanged,this,[this](int index) {
-            factor->setValue(index==1?.0000275:index==2?.0001:1.);
-            offset->setValue(index==1?-.2:0.);
-        });
-        form->addRow(text("参数同时应用于 A、B。只在产品元数据一致时使用预设。","muted",true));
+        group("运算前定标   ·   原始值 × 乘数 + 偏移");
+        preset=combo();preset->setObjectName("calibration");
+        preset->addItems({"使用原始值或自填参数","读取各波段的比例与偏移","Landsat Collection 2 L2 · 地表反射率","反射率 × 0.0001，无附加偏移"});
+        form->addRow("参数来源",preset);
+        auto coefficients=[&](QString caption,QDoubleSpinBox*& f,QDoubleSpinBox*& o) {
+            auto* pair=row();
+            f=number(-1e10,1e10,1,12);o=number(-1e10,1e10,0,10);
+            f->setObjectName("factor"+caption);o->setObjectName("offset"+caption);
+            pair->addWidget(text(caption+" 乘数","muted"));pair->addWidget(f,1);
+            pair->addWidget(text("偏移","muted"));pair->addWidget(o,1);
+            auto* fields=panel();fields->setLayout(pair);form->addRow(fields);
+            return fields;
+        };
+        coefficients("A",factor,offset);
+        if(bandPair(id)) {
+            independent=new QCheckBox("为 B 单独设置乘数与偏移");form->addRow(independent);
+            auto* rowB=coefficients("B",factorB,offsetB);
+            rowB->hide();
+            connect(independent,&QCheckBox::toggled,rowB,&QWidget::setVisible);
+        }
+        connect(preset,&QComboBox::currentIndexChanged,this,&ToolDialog::calibrationPreset);
+        for(auto* band:{bandA,bandB}) if(band)
+            connect(band,&QComboBox::currentIndexChanged,this,[this]{if(preset->currentIndex()==1)calibrationPreset();});
+        form->addRow(text("仅在与产品说明一致时使用预设。源文件未提供参数时按 1 和 0 读取。","muted",true));
     }
     if(id=="convert") {
         group("格式与精度");
@@ -274,20 +286,29 @@ void ToolDialog::createOptions() {
             {"ENVI  ·  .dat + .hdr","ENVI"},{"ERDAS IMAGINE  ·  .img","HFA"},{"ASCII Grid  ·  .asc","AAIGrid"},
             {"PNG  ·  展示图","PNG"},{"JPEG  ·  有损展示图","JPEG"},{"JPEG 2000  ·  .jp2","JP2OpenJPEG"}})
             format->addItem(pair[0],pair[1]);
+        format->setObjectName("outputFormat");
         form->addRow("输出格式",format);
         storage=combo();storage->addItems({"BSQ","BIL","BIP"});form->addRow("波段排列",storage);
         type=combo();type->addItem("保持原精度","");
         for (auto* t:{"Byte","UInt16","Int16","UInt32","Int32","Float32","Float64"}) type->addItem(t,t);
         form->addRow("像元类型",type);
         expression=new QLineEdit;expression->setPlaceholderText("留空保留全部，例如 3,2,1");
+        expression->setObjectName("bandOrder");
         form->addRow("输出波段",expression);
-        setNoData=new QCheckBox("指定 NoData");
-        noData=number(-1e20,1e20,-9999.,6);noData->setEnabled(false);
-        form->addRow(setNoData,noData);
-        connect(setNoData,&QCheckBox::toggled,noData,&QDoubleSpinBox::setEnabled);
-        byte=new QCheckBox("按各波段的 2%–98% 拉伸至 8 位，仅用于展示");
+        nullMode=combo();nullMode->setObjectName("nodataMode");
+        nullMode->addItems({"沿用原图 NoData","替换无效值与掩膜","仅修正标记，保留原像元"});
+        noData=number(-1e20,1e20,-9999.,8);noData->setEnabled(false);
+        auto* nullRow=row();nullRow->addWidget(nullMode,3);nullRow->addWidget(noData,2);
+        form->addRow("无效值",nullRow);
+        connect(nullMode,&QComboBox::currentIndexChanged,this,[this](int index){
+            noData->setEnabled(index>0 && !byte->isChecked());
+        });
+        byte=new QCheckBox("按各波段估计的 2%–98% 拉伸至 8 位，仅用于展示");
         form->addRow(byte);
-        connect(byte,&QCheckBox::toggled,type,&QComboBox::setDisabled);
+        connect(byte,&QCheckBox::toggled,this,[this](bool on) {
+            type->setDisabled(on);nullMode->setDisabled(on);
+            noData->setEnabled(!on&&nullMode->currentIndex()>0);
+        });
         pyramids=new QCheckBox("生成内置金字塔，加快大图缩放");pyramids->setChecked(true);form->addRow(pyramids);
     }
 }
@@ -300,7 +321,7 @@ void ToolDialog::createOutput() {
     } else {
         group("输出到新文件");
         auto* path=row();
-        output=new QLineEdit;output->setClearButtonEnabled(true);
+        output=new QLineEdit;output->setObjectName("outputFile");output->setClearButtonEnabled(true);
         auto* pick=button("浏览");
         path->addWidget(output,1);path->addWidget(pick);form->addRow(path);
         connect(pick,&QPushButton::clicked,this,[this] {
@@ -310,9 +331,29 @@ void ToolDialog::createOutput() {
     }
 }
 
+void ToolDialog::calibrationPreset() {
+    int choice=preset->currentIndex();
+    auto fill=[&](QComboBox* ref,QComboBox* band,QDoubleSpinBox* m,QDoubleSpinBox* c) {
+        double k=choice==2?.0000275:choice==3?.0001:1.,d=choice==2?-.2:0.;
+        if(choice==1 && ref->currentIndex()>=0 && band->currentIndex()>=0) {
+            const auto& info=requireLayer(project,ref->currentData().toUuid()).image;
+            int i=band->currentData().toInt()-1;
+            k=info.scales.value(i,1.);d=info.offsets.value(i);
+        }
+        m->setValue(k);c->setValue(d);
+        m->setReadOnly(choice!=0);c->setReadOnly(choice!=0);
+    };
+    fill(a,bandA,factor,offset);
+    if(independent) {
+        independent->setChecked(choice==1);
+        independent->setEnabled(choice==0);
+        fill(b,bandB,factorB,offsetB);
+    }
+}
+
 void ToolDialog::updateInputs() {
     auto refresh=[&](QComboBox* source,QComboBox* band,QCheckBox* check,bool second) {
-        if (!source || source->currentIndex()<0) return;
+        if (!source || source->currentIndex()<0 || (sender()==a && second) || (b && sender()==b && !second))return;
         auto& layer=requireLayer(project,source->currentData().toUuid());
         if (band) {
             auto was=band->currentData().toInt();
@@ -352,13 +393,13 @@ void ToolDialog::updateInputs() {
             if (l.image.scales.value(0,1)!=1 || l.image.offsets.value(0)!=0)
                 message+=QString("\n源首波段乘数 %1，偏移 %2。分析使用原始值，请核对定标参数。")
                     .arg(l.image.scales[0],0,'g',10).arg(l.image.offsets[0],0,'g',9);
-            if(id=="resample" && value)value->setValue(l.image.pixelWidth*2);
+            if(id=="resample" && value && (!b||sender()!=b))value->setValue(l.image.pixelWidth*2);
         }
         info->setText(message);
         baseName=l.name+"_"+spec(id).name;
     } else baseName=spec(id).name;
-    if(name)name->setText(baseName);
-    if(output)updateOutput();
+    if(name && name->text()==lastTitle) {name->setText(baseName);lastTitle=baseName;}
+    if(output && (!b||sender()!=b))updateOutput();
 }
 
 void ToolDialog::updateOutput() {
@@ -366,16 +407,26 @@ void ToolDialog::updateOutput() {
     static const QMap<QString,QString> extensions{{"ENVI","dat"},{"HFA","img"},{"PNG","png"},
         {"JPEG","jpg"},{"JP2OpenJPEG","jp2"},{"AAIGrid","asc"}};
     QString fmt=format?format->currentData().toString():"GTiff";
+    auto previous=extension;
     extension=extensions.value(fmt,"tif");
     if (format) {
         storage->setEnabled(fmt=="ENVI");
         pyramids->setEnabled(fmt=="GTiff");
-        byte->setChecked(fmt=="JPEG" || fmt=="PNG");
-        if (fmt=="AAIGrid") expression->setText("1");
-        if ((fmt=="PNG" || fmt=="JPEG") && a->currentIndex()>=0)
-            expression->setText(requireLayer(project,a->currentData().toUuid()).image.bands>=3?"1,2,3":"1");
+        if(sender()==format||previous.isEmpty())byte->setChecked(fmt=="JPEG" || fmt=="PNG");
+        if(expression->text()==lastBandOrder) {
+            lastBandOrder.clear();
+            if(fmt=="AAIGrid")lastBandOrder="1";
+            if ((fmt=="PNG" || fmt=="JPEG") && a->currentIndex()>=0)
+                lastBandOrder=requireLayer(project,a->currentData().toUuid()).image.bands>=3?"1,2,3":"1";
+            expression->setText(lastBandOrder);
+        }
     }
-    output->setText(suggestFile(baseName,extension,outputFolder()));
+    if(output->text()==lastPath) {
+        lastPath=suggestFile(baseName,extension,outputFolder());
+        output->setText(lastPath);
+    } else if(extension!=previous && !previous.isEmpty() && output->text().endsWith("."+previous,Qt::CaseInsensitive)) {
+        output->setText(output->text().chopped(previous.size())+extension);
+    }
     output->setCursorPosition(output->text().size());
 }
 
@@ -451,6 +502,7 @@ void ToolDialog::apply() {
         if(id=="resample") j.resolution=r.parameter;
         if(id=="rclip"){j.extent=clip.isValid()?clip:project.view;j.extentCrs=project.crs;}
         if(factor){j.scale=factor->value();j.offset=offset->value();}
+        if(independent && independent->isChecked()) {j.independentB=true;j.scaleB=factorB->value();j.offsetB=offsetB->value();}
         if(id=="formula") {j.formula=expression->text();Formula validated(j.formula);}
         if(bandPair(id) && id!="formula" && r.first==r.second && j.band==j.otherBand)
             problem("A 与 B 是同一个波段。请为指数选择不同的波段或文件。");
@@ -469,7 +521,9 @@ void ToolDialog::apply() {
             j.format=format->currentData().toString();j.interleave=storage->currentText();
             if(j.format=="AAIGrid") j.band=j.bandOrder.value(0,1);
             j.dataType=type->currentData().toString();
-            j.assignNoData=setNoData->isChecked();j.noData=noData->value();
+            j.assignNoData=!byte->isChecked()&&nullMode->currentIndex()>0;j.noData=noData->value();
+            j.tagNoDataOnly=j.assignNoData&&nullMode->currentIndex()==2;
+            if(j.tagNoDataOnly && !confirm(this,"仅修正无效标记","原 NoData 可能重新参与统计，新值对应的所有像元会被视为无效。仅在修正漏标或误标时使用。","仅修正标记"))return;
             j.scaleToByte=byte->isChecked();j.addOverviews=pyramids->isEnabled()&&pyramids->isChecked();
             if(!j.scaleToByte && !j.dataType.isEmpty() && j.dataType!=src.image.type &&
                !confirm(this,"核对输出精度","改变像元类型可能造成取整或数值截断。原像元类型为 "+src.image.type+"。","确认转换")) return;

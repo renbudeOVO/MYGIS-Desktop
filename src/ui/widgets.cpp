@@ -1,5 +1,8 @@
 #include "ui/widgets.h"
 #include <QApplication>
+#include <QAbstractSpinBox>
+#include <QAbstractScrollArea>
+#include <QWheelEvent>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -14,6 +17,27 @@
 
 namespace mygis {
 namespace {
+// A wheel gesture in a long form must scroll the form without changing a
+// projection, a layer or a numeric input as the pointer travels over it.
+class FormWheelFilter final : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject* target,QEvent* e) override {
+        if(e->type()!=QEvent::Wheel)return false;
+        if(!qobject_cast<QComboBox*>(target)&&!qobject_cast<QAbstractSpinBox*>(target))return false;
+        auto* box=qobject_cast<QWidget*>(target);
+        for(auto* p=box->parentWidget();p;p=p->parentWidget()) {
+            if(auto* panel=qobject_cast<QAbstractScrollArea*>(p)){
+                QApplication::sendEvent(panel->viewport(),e);
+                return true;
+            }
+            if(p->isWindow())break;
+        }
+        if(box->hasFocus())return false;
+        e->ignore();
+        return true;
+    }
+};
 const QHash<QString,QString> strokes{
     {"plus","M12 5v14M5 12h14"},
     {"new","M5 3h10l4 4v14H5zM14 3v6h5M9 14h6M12 11v6"},
@@ -70,6 +94,7 @@ const QHash<QString,QString> strokes{
 }
 
 void theme() {
+    qApp->installEventFilter(new FormWheelFilter(qApp));
     QApplication::setStyle(QStyleFactory::create("Fusion"));
     QPalette p=QApplication::style()->standardPalette();
     p.setColor(QPalette::Window,"#f5f7f8");

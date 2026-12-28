@@ -89,6 +89,7 @@ CPLStringList arguments(const QStringList& args);
 Dataset translate(GDALDataset& ds,const QString& output,const QStringList& args);
 Dataset warp(GDALDataset& ds,const QString& output,const QStringList& args);
 Dataset localGrid(GDALDataset& ds);
+Dataset conversion(GDALDataset& src,const QString& sourcePath,const QString& path,const QString& fmt,const RasterJob& job);
 bool gridEqual(GDALDataset& a,GDALDataset& b);
 QStringList extentArgs(const QRectF& bounds);
 QVector<double> atPoint(GDALDataset& ds,const Grid& grid,const QPointF& p,int only=0);

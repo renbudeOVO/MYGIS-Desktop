@@ -54,7 +54,9 @@ Dataset calculate(GDALDataset& a,const RasterInfo& info,const QString& path, con
         {"multiply","A*B"},{"divide","A/B"},{"scale","A"},{"reclass","A"},{"equalize","A"}};
     const bool equalize=job.op=="equalize", reclass=job.op=="reclass";
     const Formula formula(job.op=="formula"?job.formula:functions.value(job.op));
-    if (!std::isfinite(job.scale) || !std::isfinite(job.offset)) fail("缩放参数不是有效数字。");
+    auto scaleB=job.independentB?job.scaleB:job.scale;
+    auto offsetB=job.independentB?job.offsetB:job.offset;
+    if (!std::isfinite(job.scale) || !std::isfinite(job.offset)||!std::isfinite(scaleB)||!std::isfinite(offsetB)) fail("缩放参数不是有效数字。");
     if (reclass && (job.breaks.isEmpty() || !std::is_sorted(job.breaks.begin(),job.breaks.end())
         || std::adjacent_find(job.breaks.begin(),job.breaks.end())!=job.breaks.end() ||
         std::any_of(job.breaks.cbegin(),job.breaks.cend(),[](double x){return !std::isfinite(x);})))
@@ -88,7 +90,7 @@ Dataset calculate(GDALDataset& a,const RasterInfo& info,const QString& path, con
         std::vector<float> result(va.size(),std::numeric_limits<float>::quiet_NaN());
         for(size_t i=0;i<va.size();++i) {
             if (!std::isfinite(va[i]) || (second && !std::isfinite(vb[i]))) continue;
-            double x=va[i]*job.scale+job.offset,y=second?vb[i]*job.scale+job.offset:0.;
+            double x=va[i]*job.scale+job.offset,y=second?vb[i]*scaleB+offsetB:0.;
             double value;
             if (reclass) value=1.+std::distance(job.breaks.cbegin(),std::upper_bound(job.breaks.cbegin(),job.breaks.cend(),x));
             else if (equalize) value=cdf.at(bucket(va[i],stats.minimum,stats.maximum));
@@ -103,51 +105,6 @@ Dataset calculate(GDALDataset& a,const RasterInfo& info,const QString& path, con
         progress(done/total,"分块计算像元");
     });
     return out;
-}
-
-Dataset conversion(GDALDataset& src,const QString& sourcePath,const QString& path,const QString& fmt,const RasterJob& job) {
-    QStringList args{"-of",fmt};
-    QVector<int> ids=job.bandOrder;
-    if (job.op=="extract" || fmt=="AAIGrid") ids={job.band};
-    if (ids.isEmpty()) for (int i=1;i<=src.GetRasterCount();++i) ids << i;
-    if ((fmt=="JPEG" || fmt=="PNG") && ids.size()!=1 && ids.size()!=3 && !(fmt=="PNG" && ids.size()==4))
-        fail("此图像格式需要单波段或 RGB 三个波段。请在波段列表中选择。");
-    bool requireByte=false;
-    for (int i:ids) {
-        auto& band=getBand(src,i);
-        if (band.GetRasterDataType()!=GDT_Byte) requireByte=true;
-        args<<"-b"<<QString::number(i);
-    }
-    if (fmt=="GTiff") args+=tiled;
-    else if (fmt=="COG") args<<"-co"<<"COMPRESS=DEFLATE"<<"-co"<<"BIGTIFF=IF_SAFER";
-    else if (fmt=="ENVI") {
-        if (!QStringList{"BSQ","BIL","BIP"}.contains(job.interleave)) fail("波段排列方式无效。");
-        args<<"-co"<<("INTERLEAVE="+job.interleave);
-    } else if (fmt=="PNG" || fmt=="JPEG") {
-        args<<"-co"<<"WORLDFILE=YES";
-        if (requireByte && !job.scaleToByte) fail("导出为显示图像时，请勾选「按波段拉伸到 8 位」，或选 GeoTIFF 保留精度。");
-    } else if (fmt=="JP2OpenJPEG") {
-        args<<"-co"<<"REVERSIBLE=YES"<<"-co"<<"QUALITY=100";
-    }
-    if (job.assignNoData) {
-        if (!std::isfinite(job.noData)) fail("NoData 必须是数值。");
-        args<<"-a_nodata"<<number(job.noData);
-    }
-    if (job.scaleToByte) {
-        args<<"-ot"<<"Byte";
-        for(int i=0;i<ids.size();++i) {
-            RasterStyle style;style.stretch="percent";
-            auto range=displayStretch(sourcePath,getBand(src,ids.at(i)),false,style);
-            if (range.high==range.low) range.high=range.low+1;
-            args<<QString("-scale_%1").arg(i+1)<<number(range.low)<<number(range.high)<<"1"<<"255";
-        }
-        if (!job.assignNoData) args<<"-a_nodata"<<"0";
-    } else if (!job.dataType.isEmpty()) {
-        if (!QStringList{"Byte","UInt16","Int16","UInt32","Int32","Float32","Float64"}.contains(job.dataType))
-            fail("请选择有效的输出像元类型。");
-        args<<"-ot"<<job.dataType;
-    }
-    return translate(src,path,args);
 }
 
 Dataset terrain(GDALDataset& ds,const QString& path,const RasterJob& job) {
@@ -251,8 +208,23 @@ Dataset mosaic(GDALDataset& first,const QString& path,const RasterJob& job) {
     return out;
 }
 
+// Preserve source pixel centres, including on non-square, offset grids.
+struct PixelWindow {
+    int x,y,w,h;
+    QRectF area;
+};
+PixelWindow snapped(GDALDataset& src,const Grid& grid,const QRectF& intersect) {
+    int x0=std::max(0,int(std::floor((intersect.left()-grid.gt[0])/grid.gt[1]+1e-8)));
+    int y0=std::max(0,int(std::floor((intersect.bottom()-grid.gt[3])/grid.gt[5]+1e-8)));
+    int x1=std::min(src.GetRasterXSize(),int(std::ceil((intersect.right()-grid.gt[0])/grid.gt[1]-1e-8)));
+    int y1=std::min(src.GetRasterYSize(),int(std::ceil((intersect.top()-grid.gt[3])/grid.gt[5]-1e-8)));
+    if(x1<=x0 || y1<=y0) fail("裁剪范围小于一个像元。");
+    return {x0,y0,x1-x0,y1-y0,QRectF(grid.gt[0]+x0*grid.gt[1],grid.gt[3]+y1*grid.gt[5],
+                    (x1-x0)*grid.gt[1],(y0-y1)*grid.gt[5])};
+}
+
 Dataset spatial(GDALDataset& src,const QString& path, const RasterJob& job) {
-    QStringList args{"-of","GTiff","-r",job.resampling};
+    QStringList args{"-of","GTiff","-r",job.op=="mask"?"near":job.resampling};
     const auto* sr=src.GetSpatialRef();
     if (!sr) fail("该图层缺少坐标系，无法执行地理变换。请先指定源坐标系。");
     int hasND=0; getBand(src,1).GetNoDataValue(&hasND);
@@ -265,14 +237,9 @@ Dataset spatial(GDALDataset& src,const QString& path, const RasterJob& job) {
         auto intersect=area.intersected(grid.bounds(src.GetRasterXSize(),src.GetRasterYSize()));
         if (!validRect(intersect)) fail("裁剪框与栅格没有交集。");
         if (grid.gt[1]>0 && grid.gt[5]<0 && grid.gt[2]==0 && grid.gt[4]==0) {
-            // Snap outwards to source pixel edges. A map clip must not resample raw samples.
-            int x0=std::max(0,int(std::floor((intersect.left()-grid.gt[0])/grid.gt[1]+1e-8)));
-            int y0=std::max(0,int(std::floor((intersect.bottom()-grid.gt[3])/grid.gt[5]+1e-8)));
-            int x1=std::min(src.GetRasterXSize(),int(std::ceil((intersect.right()-grid.gt[0])/grid.gt[1]-1e-8)));
-            int y1=std::min(src.GetRasterYSize(),int(std::ceil((intersect.top()-grid.gt[3])/grid.gt[5]-1e-8)));
-            if(x1<=x0 || y1<=y0) fail("裁剪范围小于一个像元。");
-            QStringList window{"-of","GTiff","-srcwin",QString::number(x0),QString::number(y0),
-                QString::number(x1-x0),QString::number(y1-y0)};
+            const auto w=snapped(src,grid,intersect);
+            QStringList window{"-of","GTiff","-srcwin",QString::number(w.x),QString::number(w.y),
+                QString::number(w.w),QString::number(w.h)};
             return translate(src,path,window+tiled);
         }
         args+=extentArgs(intersect);
@@ -285,9 +252,15 @@ Dataset spatial(GDALDataset& src,const QString& path, const RasterJob& job) {
                 fail("遮罩必须为有效的面，请先检查或修复几何。");
         auto mask=maskDir.filePath("mask.gpkg");
         exportVector(cut,mask);
-        if (!extentOf(cut).intersects(Grid(src).bounds(src.GetRasterXSize(),src.GetRasterYSize())))
-            fail("面图层与栅格没有交集。");
-        args<<"-cutline"<<mask<<"-crop_to_cutline";
+        Grid grid(src);
+        auto intersection=extentOf(cut).intersected(grid.bounds(src.GetRasterXSize(),src.GetRasterYSize()));
+        if (!validRect(intersection))fail("面图层与栅格没有交集。");
+        args<<"-cutline"<<mask;
+        if(grid.gt[1]>0 && grid.gt[5]<0 && grid.gt[2]==0 && grid.gt[4]==0) {
+            auto w=snapped(src,grid,intersection);
+            args+=extentArgs(w.area);
+            args<<"-ts"<<QString::number(w.w)<<QString::number(w.h);
+        }else args+=extentArgs(intersection);
     } else if (job.op=="align") {
         RasterInput ref(job.otherPath,job.otherCrs);
         auto grid=Grid(*ref);

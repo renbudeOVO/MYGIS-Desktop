@@ -21,7 +21,9 @@ struct RasterJob {
     QStringList inputCrs; // 与 paths 顺序一致的源坐标系
     QRectF extent;     // (xmin, ymin, width, height)
     QString extentCrs; // 空串表示原始坐标系
-    double scale = 1, offset = 0; // 仅对双波段运算生效，A 和 B 各自乘 scale 再加 offset
+    double scale = 1, offset = 0;
+    bool independentB = false;
+    double scaleB = 1, offsetB = 0; // A and B can have distinct calibration metadata
     QString resampling = "near";
     double resolution = 0;
     QString format;       // GTiff, COG, ENVI, HFA, AAIGrid, PNG, JPEG
@@ -33,6 +35,7 @@ struct RasterJob {
     QVector<double> breaks;
     VectorData mask;
     bool assignNoData = false;
+    bool tagNoDataOnly = false; // true = explicitly re-interpret a raw value without remapping samples
     double noData = 0;
     bool scaleToByte = false;
     bool addOverviews = false;

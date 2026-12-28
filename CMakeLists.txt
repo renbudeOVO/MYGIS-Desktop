@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/analysis/raster_convert.cpp
   src/map/layout.cpp
   src/analysis/batch.cpp
   src/analysis/classify.cpp
@@ -93,6 +94,7 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(integrity_tests)
   add_gis_test(assignment_tests)
   add_gis_test(ui_tests)
   target_sources(ui_tests PRIVATE assets/ui.qrc)

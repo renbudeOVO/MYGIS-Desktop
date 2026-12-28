@@ -10,6 +10,7 @@
 #include "ui/dialogs.h"
 #include "ui/widgets.h"
 #include <QApplication>
+#include <QDoubleSpinBox>
 #include <QMessageBox>
 #include <QDialog>
 #include <QLineEdit>
@@ -178,6 +179,36 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     layerList->command("new");wait(map);CHECK(win.state().layers.isEmpty());capture(&win,"empty");
     win.close();
 }
+void verifyParameters(QWidget* host,Project project) {
+    ToolDialog convert(host,project,"convert");
+    auto* fmt=need(convert.findChild<QComboBox*>("outputFormat"));
+    auto* file=need(convert.findChild<QLineEdit*>("outputFile"));
+    auto* order=need(convert.findChild<QLineEdit*>("bandOrder"));
+    CHECK(file->text().endsWith(".tif") && order->text().isEmpty());
+    file->setText("D:/test/自定.tif");
+    choose(fmt,"PNG");CHECK(order->text()=="1,2,3" && file->text().endsWith("自定.png"));
+    choose(fmt,"GTiff");CHECK(order->text().isEmpty()&&file->text().endsWith("自定.tif"));
+    order->setText("4,3,2");
+    choose(fmt,"ENVI");CHECK(order->text()=="4,3,2" && file->text().endsWith("自定.dat"));
+    for(auto& l:project.layers)if(l.raster&&l.image.bands>=4) {
+        l.image.scales.fill(.023,l.image.bands);l.image.scales[3]=.024;
+        l.image.offsets.fill(-.1,l.image.bands);
+    }
+    ToolDialog index(host,project,"ndvi");
+    auto* preset=need(index.findChild<QComboBox*>("calibration"));
+    auto* a=need(index.findChild<QComboBox*>("bandA"));
+    auto* b=need(index.findChild<QComboBox*>("secondaryLayer"));
+    preset->setCurrentIndex(1);
+    auto* fa=need(index.findChild<QDoubleSpinBox*>("factorA"));
+    auto* fb=need(index.findChild<QDoubleSpinBox*>("factorB"));
+    CHECK(fa->value()==.024 && fb->value()==.023);
+    a->setCurrentIndex(1);CHECK(fa->value()==.023);
+    auto* out=need(index.findChild<QLineEdit*>("outputFile"));
+    out->setText("D:/test/自定.tif");
+    b->setCurrentIndex((b->currentIndex()+1)%b->count());
+    CHECK(a->currentIndex()==1 && out->text()=="D:/test/自定.tif");
+    CHECK(fb->value()==1 && fa->value()==.023);
+}
 void run(QApplication& app) {
     QTemporaryDir temp;CHECK(temp.isValid());
     QStandardPaths::setTestModeEnabled(true);QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -198,6 +229,7 @@ void run(QApplication& app) {
     auto project=sampleProject(temp.path());auto filename=temp.filePath("青屿湾 · 练习地图.mygis");
     saveProject(project,filename);
     MainWindow window;checkMainWindow(window,filename);
+    verifyParameters(&window,project);
     for(auto& item:catalog()) {
         if(item.id=="stats"||item.id=="batch")continue;
         ToolDialog dialog(&window,project,item.id);

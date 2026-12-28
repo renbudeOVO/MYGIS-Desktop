@@ -92,7 +92,9 @@ std::vector<double> values(Band& band, Tile tile, int outW, int outH) {
     check(band.RasterIO(GF_Read, tile.x, tile.y, tile.w, tile.h, result.data(),
                         outW, outH, GDT_Float64, 0, 0), "读取像元失败。");
     int hasNoData = 0;
-    const double nodata = band.GetNoDataValue(&hasNoData);
+    double nodata = band.GetNoDataValue(&hasNoData);
+    if(hasNoData && band.GetRasterDataType()==GDT_Float32)
+        nodata=static_cast<double>(static_cast<float>(nodata));
     const int flags = band.GetMaskFlags();
     std::vector<GByte> mask;
     if (!(flags & GMF_ALL_VALID) && flags != GMF_NODATA) {

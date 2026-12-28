@@ -36,6 +36,8 @@ class MainWindow final: public QMainWindow {
     bool writingDraft=false;
     QTimer autosave;
     QUndoStack undo;
+    QUuid clipSource;
+    QString clipDestination;
     LayersPane* layers=nullptr;
     Toolbox* tools=nullptr;
     QSplitter* horizontal=nullptr;
