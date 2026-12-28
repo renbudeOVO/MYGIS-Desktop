@@ -58,6 +58,11 @@ OperationResult execute(const Project& p,const Operation& req) {
         if(op=="rclip") job.op="clip";
         if(op=="rproject") job.op="reproject";
         if(usesMask(op)) job.mask=input(requireLayer(p,req.second),req.selectionB,req.repair,fixB);
+        if((bandPair(op)||op=="align")&&!req.second.isNull()) {
+            const auto& other=requireLayer(p,req.second);
+            if(!other.raster)problem("请选择有效的参考影像。");
+            job.otherCrs=other.crs();job.otherPath=other.image.path;
+        }
         if(op=="zonal") out.data=zonalStatistics(first.image,job.band,job.mask);
         else if(op=="sample") out.data=samplePoints(first.image,job.band,job.mask);
         else if(op=="contours") out.data=contours(first.image,job.band,req.parameter);

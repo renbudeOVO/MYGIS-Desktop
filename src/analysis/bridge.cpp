@@ -74,7 +74,7 @@ Summary inPolygon(GDALDataset& source, Band& band, const Geometry& g) {
 }
 
 VectorData samplePoints(const RasterInfo& info,int band,const VectorData& points) {
-    auto src=openRaster(info.path);
+    RasterInput src(info);
     getBand(*src,band);
     Grid grid(*src);
     const auto projected=inGridCrs(points,info);
@@ -96,7 +96,7 @@ VectorData samplePoints(const RasterInfo& info,int band,const VectorData& points
 }
 
 VectorData zonalStatistics(const RasterInfo& info,int band,const VectorData& polygons) {
-    auto src=openRaster(info.path);
+    RasterInput src(info);
     auto& b=getBand(*src,band);
     auto projected=inGridCrs(polygons,info);
     auto result=polygons;
@@ -120,7 +120,7 @@ void rasterize(const VectorData& data,const RasterInfo& reference,const QString&
         fail("栅格化输出请使用 .tif。");
     if (field>=data.fields.size() || field< -1) fail("请选择有效字段。");
     auto converted=inGridCrs(data,reference);
-    auto src=openRaster(reference.path);
+    RasterInput src(reference);
     NewDataset stage(output);
     auto options=arguments({"TILED=YES","COMPRESS=DEFLATE","BIGTIFF=IF_SAFER"});
     Dataset out(GetGDALDriverManager()->GetDriverByName("GTiff")->Create(stage.path().toUtf8(),
@@ -154,7 +154,7 @@ void rasterize(const VectorData& data,const RasterInfo& reference,const QString&
 
 VectorData contours(const RasterInfo& info,int band,double interval) {
     if(!(interval>0 && std::isfinite(interval))) fail("等高距必须大于 0。");
-    auto src=openRaster(info.path);
+    RasterInput src(info);
     auto& b=getBand(*src,band);
     if (!Grid(*src).hasTransform) fail("请先为 DEM 定位。");
     Dataset ds(GetGDALDriverManager()->GetDriverByName("MEM")->Create("",0,0,0,GDT_Unknown,nullptr));

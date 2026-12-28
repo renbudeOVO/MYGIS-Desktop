@@ -17,6 +17,8 @@ struct RasterJob {
     QString op, output, targetCrs;
     int band = 1, otherBand = 1;
     QString otherPath; // 空串表示使用同一文件
+    QString otherCrs;  // 工程为参考图层指定的原始坐标系
+    QStringList inputCrs; // 与 paths 顺序一致的源坐标系
     QRectF extent;     // (xmin, ymin, width, height)
     QString extentCrs; // 空串表示原始坐标系
     double scale = 1, offset = 0; // 仅对双波段运算生效，A 和 B 各自乘 scale 再加 offset

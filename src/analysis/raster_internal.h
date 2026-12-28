@@ -15,6 +15,18 @@ constexpr double missing = std::numeric_limits<double>::quiet_NaN();
 [[noreturn]] void fail(QString reason,bool includeGdal=false);
 void check(CPLErr error,const char* what);
 Dataset openRaster(const QString& path);
+// GDAL translates a source without a CRS into an in-memory VRT when the user
+// has supplied a CRS in the project. Keep the base dataset alive until that VRT closes.
+class RasterInput {
+    Dataset native;
+    Dataset view;
+public:
+    RasterInput(const QString& path,const QString& expected={});
+    explicit RasterInput(const RasterInfo& info);
+    GDALDataset* get() const {return view?view.get():native.get();}
+    GDALDataset& operator*() const {return *get();}
+    GDALDataset* operator->() const {return get();}
+};
 Band& getBand(GDALDataset& ds,int id);
 struct Grid {
     // 未配准普通图片使用左下角为 (0,0) 的本地像素坐标。

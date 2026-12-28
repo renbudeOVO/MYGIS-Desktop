@@ -1,0 +1,41 @@
+{
+  "qt6-main": {
+    "version": "6.12.1",
+    "sha256": "cedb7a6dd4aec5d1c9d03df46028a523c9a274869528a6f3041667f47d14966f",
+    "urls": [
+      "https://ftp.fau.de/qtproject/official_releases/qt/6.12/6.12.1/single/qt-everywhere-src-6.12.1.tar.xz",
+      "https://download.qt.io/official_releases/qt/6.12/6.12.1/single/qt-everywhere-src-6.12.1.tar.xz"
+    ]
+  },
+  "geos": {
+    "version": "3.15.1",
+    "sha256": "8eb6dc2ea78b00c2f5109c6b0dba9e028c60bad42d7b1b0cc9952b12dc71f571",
+    "urls": [
+      "https://download.osgeo.org/geos/geos-3.15.1.tar.bz2"
+    ]
+  },
+  "libiconv": {
+    "version": "1.18",
+    "sha256": "3b08f5f4f9b4eb82f151a7040bfd6fe6c6fb922efe4b1659c66ea933276965e8",
+    "urls": [
+      "https://ftp.gnu.org/gnu/libiconv/libiconv-1.18.tar.gz"
+    ]
+  },
+  "freexl": {
+    "version": "2.0.0",
+    "sha256": "176705f1de58ab7c1eebbf5c6de46ab76fcd8b856508dbd28f5648f7c6e1a7f0",
+    "urls": [
+      "https://distfiles.macports.org/freexl/freexl-2.0.0.tar.gz",
+      "https://distfiles.alpinelinux.org/distfiles/edge/freexl-2.0.0.tar.gz",
+      "https://www.gaia-gis.it/gaia-sins/freexl-2.0.0.tar.gz"
+    ]
+  },
+  "libspatialite": {
+    "version": "5.1.0",
+    "sha256": "43be2dd349daffe016dd1400c5d11285828c22fea35ca5109f21f3ed50605080",
+    "urls": [
+      "https://distfiles.alpinelinux.org/distfiles/edge/libspatialite-5.1.0.tar.gz",
+      "https://www.gaia-gis.it/gaia-sins/libspatialite-sources/libspatialite-5.1.0.tar.gz"
+    ]
+  }
+}

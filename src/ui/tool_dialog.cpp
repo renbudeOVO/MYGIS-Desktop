@@ -421,7 +421,8 @@ void ToolDialog::apply() {
                 if(item->checkState()!=Qt::Checked) continue;
                 QUuid key=item->data(Qt::UserRole).toUuid();
                 if(r.first.isNull()) r.first=key;
-                j.paths<<requireLayer(project,key).image.path;
+                const auto& layer=requireLayer(project,key);
+                j.paths<<layer.image.path;j.inputCrs<<layer.crs();
             }
             if(j.paths.size()<2) problem("请至少勾选两个栅格文件。");
         } else {

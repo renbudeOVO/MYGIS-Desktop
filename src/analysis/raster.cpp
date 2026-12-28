@@ -53,6 +53,28 @@ Dataset openRaster(const QString& path) {
     return ds;
 }
 
+RasterInput::RasterInput(const QString& path,const QString& expected):native(openRaster(path)) {
+    if(expected.isEmpty())return;
+    const auto* original=native->GetSpatialRef();
+    auto sr=parseCrs(expected);
+    if(original && (original->IsProjected()||original->IsGeographic())) {
+        if(!sr.IsSame(original))
+            fail("影像的源坐标系已更改。请重新加载图层后再分析。");
+        return;
+    }
+    if(!Grid(*native).hasTransform)
+        fail("缺少像元定位信息。请先配准影像，再指定坐标系。");
+    view=translate(*native,{},{"-of","VRT","-a_srs",asWkt(sr)});
+}
+RasterInput::RasterInput(const RasterInfo& info):RasterInput(info.path,info.crs) {
+    if(info.width!=native->GetRasterXSize() || info.height!=native->GetRasterYSize()
+            ||info.bands!=native->GetRasterCount())
+        fail("影像尺寸或波段数量已改变。请重新添加图层。");
+    const auto grid=Grid(*native);
+    if(grid.hasTransform!=info.georeferenced || grid.bounds(info.width,info.height)!=info.bounds)
+        fail("影像的空间范围已改变。请重新添加图层。");
+}
+
 Band& getBand(GDALDataset& ds, int id) {
     if (id < 1 || id > ds.GetRasterCount())
         fail(QString("波段 %1 不存在。该文件仅有 %2 个波段。").arg(id).arg(ds.GetRasterCount()));
@@ -278,11 +300,11 @@ RasterInfo readRaster(const QString& path) {
 }
 
 bool sameGrid(const RasterInfo& a, const RasterInfo& b) {
-    return gridEqual(*openRaster(a.path),*openRaster(b.path));
+    return gridEqual(*RasterInput(a),*RasterInput(b));
 }
 
 QVector<double> sampleRaster(const RasterInfo& info,const QPointF& p) {
-    auto ds=openRaster(info.path);
+    RasterInput ds(info);
     return atPoint(*ds,Grid(*ds),p);
 }
 
@@ -296,7 +318,7 @@ QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QStr
     image.fill(Qt::transparent);
     if (info.crs.isEmpty()!=mapCrs.isEmpty()) fail("图层缺少坐标系，无法准确叠加。请先指定坐标系。");
     if (sameCrs(info.crs,mapCrs) && !view.intersects(info.bounds)) return image;
-    auto original=openRaster(info.path);
+    RasterInput original(info);
     const bool rgb=style.mode=="rgb" || ((style.mode.isEmpty()||style.mode=="auto") && info.bands>=3);
     const bool equalize=style.mode=="equalize";
     const int channelCount=rgb?3:1;
@@ -362,7 +384,7 @@ QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QStr
 }
 
 RasterStats rasterStats(const RasterInfo& info,int band) {
-    auto ds=openRaster(info.path);
+    RasterInput ds(info);
     auto& b=getBand(*ds,band);
     RasterStats s;
     s.minimum=std::numeric_limits<double>::infinity();

@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QMap>
+#include <optional>
 #include <QSet>
 #include <QTemporaryDir>
 
@@ -46,7 +47,7 @@ Dataset createFloat(GDALDataset& src,const QString& path) {
     return out;
 }
 
-Dataset calculate(GDALDataset& a,const QString& path, const RasterJob& job) {
+Dataset calculate(GDALDataset& a,const RasterInfo& info,const QString& path, const RasterJob& job) {
     static const QMap<QString,QString> functions{
         {"ndvi","(A-B)/(A+B)"},{"ndwi","(A-B)/(A+B)"},{"ndbi","(A-B)/(A+B)"},
         {"savi","1.5*(A-B)/(A+B+0.5)"},{"add","A+B"},{"subtract","A-B"},
@@ -59,12 +60,12 @@ Dataset calculate(GDALDataset& a,const QString& path, const RasterJob& job) {
         std::any_of(job.breaks.cbegin(),job.breaks.cend(),[](double x){return !std::isfinite(x);})))
         fail("请按从小到大的顺序填写分界值，不能重复。");
     Band& first=getBand(a,job.band);
-    Dataset b;
+    std::optional<RasterInput> b;
     Band* second=nullptr;
     if (formula.needsB()) {
-        if (!job.otherPath.isEmpty()) b=openRaster(job.otherPath);
-        if (b && !gridEqual(a,*b)) fail("两个波段的像元网格不同。请先运行「对齐到参考栅格」，再做逐像元运算。");
-        second=&getBand(b?*b:a,job.otherBand);
+        if (!job.otherPath.isEmpty()) b.emplace(job.otherPath,job.otherCrs);
+        if (b && !gridEqual(a,**b)) fail("两个波段的像元网格不同。请先运行「对齐到参考栅格」，再做逐像元运算。");
+        second=&getBand(b?**b:a,job.otherBand);
     }
     auto out=createFloat(a,path);
     auto& dst=getBand(*out,1);
@@ -73,7 +74,7 @@ Dataset calculate(GDALDataset& a,const QString& path, const RasterJob& job) {
     RasterStats stats;
     QVector<double> cdf;
     if (equalize) {
-        stats=rasterStats(readRaster(QString::fromUtf8(a.GetDescription())),job.band);
+        stats=rasterStats(info,job.band);
         quint64 sum=0,firstNonzero=stats.histogram[0];
         for(auto n:stats.histogram) {
             sum+=n;
@@ -104,7 +105,7 @@ Dataset calculate(GDALDataset& a,const QString& path, const RasterJob& job) {
     return out;
 }
 
-Dataset conversion(GDALDataset& src,const QString& path,const QString& fmt,const RasterJob& job) {
+Dataset conversion(GDALDataset& src,const QString& sourcePath,const QString& path,const QString& fmt,const RasterJob& job) {
     QStringList args{"-of",fmt};
     QVector<int> ids=job.bandOrder;
     if (job.op=="extract" || fmt=="AAIGrid") ids={job.band};
@@ -136,7 +137,7 @@ Dataset conversion(GDALDataset& src,const QString& path,const QString& fmt,const
         args<<"-ot"<<"Byte";
         for(int i=0;i<ids.size();++i) {
             RasterStyle style;style.stretch="percent";
-            auto range=displayStretch(QString::fromUtf8(src.GetDescription()),getBand(src,ids.at(i)),false,style);
+            auto range=displayStretch(sourcePath,getBand(src,ids.at(i)),false,style);
             if (range.high==range.low) range.high=range.low+1;
             args<<QString("-scale_%1").arg(i+1)<<number(range.low)<<number(range.high)<<"1"<<"255";
         }
@@ -170,13 +171,13 @@ Dataset terrain(GDALDataset& ds,const QString& path,const RasterJob& job) {
 Dataset stack(GDALDataset& first,const QString& result,const RasterJob& job) {
     if (job.paths.size()<2) fail("至少需要两个文件才能合成波段。");
     if (!job.bandOrder.isEmpty() && job.bandOrder.size()!=job.paths.size()) fail("波段与文件数量不符。");
-    std::vector<Dataset> files;
+    std::vector<RasterInput> files;
     QVector<int> ids;
     GDALDataType type=GDT_Unknown;
     int hasND=0;
     double noData=missing;
     for(int i=0;i<job.paths.size();++i) {
-        auto ds=openRaster(job.paths.at(i));
+        RasterInput ds(job.paths.at(i),job.inputCrs.value(i));
         if (!gridEqual(first,*ds)) fail("第 "+QString::number(i+1)+" 个文件与基准网格不同。请先对齐，再合成。");
         const int id=job.bandOrder.isEmpty()?1:job.bandOrder.at(i);
         auto& band=getBand(*ds,id);
@@ -224,10 +225,10 @@ Dataset stack(GDALDataset& first,const QString& result,const RasterJob& job) {
 Dataset mosaic(GDALDataset& first,const QString& path,const RasterJob& job) {
     if (job.paths.size()<2) fail("镶嵌需要至少两幅影像。");
     if (!first.GetSpatialRef()) fail("镶嵌前请指定影像坐标系。");
-    std::vector<Dataset> inputs;
+    std::vector<RasterInput> inputs;
     std::vector<GDALDatasetH> handles;
-    for (auto& item:job.paths) {
-        auto ds=openRaster(item);
+    for (int j=0;j<job.paths.size();++j) {
+        RasterInput ds(job.paths.at(j),job.inputCrs.value(j));
         if (!ds->GetSpatialRef() || ds->GetRasterCount()!=first.GetRasterCount())
             fail("镶嵌需要各影像都带有坐标系且波段数量相同。");
         for(int i=1;i<=first.GetRasterCount();++i)
@@ -288,7 +289,7 @@ Dataset spatial(GDALDataset& src,const QString& path, const RasterJob& job) {
             fail("面图层与栅格没有交集。");
         args<<"-cutline"<<mask<<"-crop_to_cutline";
     } else if (job.op=="align") {
-        auto ref=openRaster(job.otherPath);
+        RasterInput ref(job.otherPath,job.otherCrs);
         auto grid=Grid(*ref);
         if (!ref->GetSpatialRef() || grid.gt[2]!=0 || grid.gt[4]!=0 || grid.gt[1]<=0 || grid.gt[5]>=0)
             fail("参考栅格应具有投影信息且正北朝上。");
@@ -331,18 +332,18 @@ void runRaster(const RasterInfo& info,const RasterJob& job) {
         fail("分类栅格应选择最近邻或众数，避免插值产生新的类别。");
     const auto fmt=formatFor(job);
     NewDataset target(job.output);
-    auto src=openRaster(info.path);
+    RasterInput src(info);
     const QString path=target.path();
     Dataset out;
     if(job.op=="stack") out=stack(*src,path,job);
     else if(job.op=="mosaic") out=mosaic(*src,path,job);
     else if(job.op=="convert" || job.op=="extract" || job.op=="reorder")
-        out=conversion(*src,path,fmt,job);
+        out=conversion(*src,info.path,path,fmt,job);
     else if (QStringList{"clip","mask","align","reproject","resample"}.contains(job.op))
         out=spatial(*src,path,job);
     else if (QStringList{"slope","aspect","hillshade","TRI","TPI","roughness"}.contains(job.op))
         out=terrain(*src,path,job);
-    else out=calculate(*src,path,job);
+    else out=calculate(*src,info,path,job);
     verifyAndPublish(out,target,job);
 }
 } // namespace mygis
