@@ -1,0 +1,27 @@
+# Local SDKs, build products and private reference material
+/.sdk*/
+/.conda-cache/
+/vendor/
+/build*/
+/out/
+/dist/
+/.audit/
+/.local/
+/.vs/
+/.idea/
+/.vscode/
+/assets/original.png
+*.user
+*.suo
+*.log
+*.pdb
+*.bak
+*.partial
+*.aux.xml
+*.mygis
+*.gpkg
+__pycache__/
+*.pyc
+Thumbs.db
+.DS_Store
+
