@@ -137,6 +137,7 @@ void MainWindow::setupToolbar(QVBoxLayout* root) {
     auto* popup=new QMenu(edit);
     menuActions(popup,{{"point","新建点图层","point"},{"line","新建线图层","line"},{"polygon","新建面图层","polygon"},
        {},{"plus","向当前图层追加要素","append"},{"edit","编辑顶点 · 增删与移动","vertex"},
+       {},{"search","按属性选择   Ctrl+Shift+F","query"},{"select","按空间位置选择","queryLocation"},
        {"trash","删除选中要素     Del","delete"},{"remove","清除选择","clear"}});
     edit->setMenu(popup);edit->setPopupMode(QToolButton::InstantPopup);line->addWidget(edit);toolbar<<edit;
     auto* back=tool("undo",{},"撤销  Ctrl+Z");auto* forward=tool("redo",{},"重做  Ctrl+Y");
@@ -300,6 +301,7 @@ void MainWindow::signalsAndKeys() {
     bind("Ctrl+Z","undo");bind("Ctrl+Y","redo");bind("Ctrl+Shift+Z","redo");
     bind("Ctrl+K","tools");bind("F6","table");bind("F1","help");bind("Del","delete");
     bind("Ctrl+Shift+A","clear");bind("Ctrl+J","zoomSelection");bind("F2","rename");
+    bind("Ctrl+Shift+F","query");
 }
 void MainWindow::notify(const QString& msg,int ms) {
     notification->setText(msg.left(240));notification->setToolTip(msg);
@@ -565,6 +567,7 @@ void MainWindow::command(const QString& action) {
         if(action=="layout"){exportMap();return;}
         if(action=="append"){beginDraw(Mode::Explore);return;}
         if(action=="vertex"){beginDraw(Mode::Vertex);return;}
+        if(action=="query"||action=="queryLocation"){selectByCondition(action=="queryLocation");return;}
         if(action=="delete"){deleteSelection();return;}
         if(action=="calc"||action=="summary"||action=="match"){attributeTool(action);return;}
         if(action=="addField"){addField();return;}

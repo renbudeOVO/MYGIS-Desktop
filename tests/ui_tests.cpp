@@ -238,6 +238,54 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     click(&win,"选择结果");wait(map);
     CHECK(selectedLayer(win).selected.size()==model->rowCount());
     capture(&win,"attributes");
+    QTimer::singleShot(120,qApp,[]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="missing selection";return;}
+        try{
+            auto* scope=need(dialog->findChild<QCheckBox*>("visibleOnly"));
+            CHECK(scope->isChecked()&&scope->text().contains("19"));
+            auto* col=need(dialog->findChild<QComboBox*>("conditionField"));
+            auto* compare=need(dialog->findChild<QComboBox*>("conditionOp"));
+            auto* value=need(dialog->findChild<QComboBox*>("conditionValue"));
+            col->setCurrentText("日客流");compare->setCurrentText("大于");value->setEditText("1700");
+            click(dialog,"添加条件");QTest::qWait(30);
+            auto* second=dialog->findChildren<QComboBox*>("conditionField").last();
+            second->setCurrentText("换乘");
+            dialog->findChildren<QComboBox*>("conditionOp").last()->setCurrentText("等于");
+            dialog->findChildren<QComboBox*>("conditionValue").last()->setEditText("是");
+            auto* apply=need(byText(dialog,"应用选择"));
+            CHECK(!apply->isEnabled());click(dialog,"预览匹配");
+            CHECK(apply->isEnabled());
+            auto* result=need(dialog->findChild<QTableWidget*>("selectionPreview"));
+            CHECK(result->rowCount()==2);
+            auto* mode=need(dialog->findChild<QComboBox*>("selectionMode"));
+            mode->setCurrentIndex(1);CHECK(result->rowCount()==19);
+            mode->setCurrentIndex(2);CHECK(result->rowCount()==17);
+            mode->setCurrentIndex(3);CHECK(result->rowCount()==2);
+            value->setEditText("0");CHECK(!apply->isEnabled()&&result->rowCount()==0);
+            value->setEditText("1700");click(dialog,"预览匹配");
+            capture(dialog,"query-attributes");apply->click();
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    layerList->command("query");
+    CHECK(failure.isEmpty()&&selectedLayer(win).selected.size()==2);
+    QTimer::singleShot(120,qApp,[]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="missing spatial selection";return;}
+        try{
+            auto* ref=need(dialog->findChild<QComboBox*>("referenceLayer"));
+            auto* choice=need(dialog->findChild<QComboBox*>("spatialRelation"));
+            auto index=ref->findText("城市地块",Qt::MatchStartsWith);CHECK(index>=0);ref->setCurrentIndex(index);
+            choice->setCurrentIndex(choice->findData("nearby"));
+            click(dialog,"预览匹配");
+            CHECK(need(dialog->findChild<QTableWidget*>("selectionPreview"))->rowCount()==19);
+            capture(dialog,"query-location");click(dialog,"取消");
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    layerList->command("queryLocation");CHECK(failure.isEmpty()&&selectedLayer(win).selected.size()==2);
+    filter->setText("x");CHECK(!need(byText(&win,"选择结果"))->isEnabled());
+    filter->setText("1700");click(&win,"选择结果");wait(map);
+    CHECK(selectedLayer(win).selected.size()==19);
     const int originalRow=model->index(0,0).data().toInt()-1;
     const auto fid=selectedLayer(win).data.features.at(originalRow).fid;
     const auto name=selectedLayer(win).data.features.at(originalRow).values.first().toString();

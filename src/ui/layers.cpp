@@ -212,7 +212,7 @@ void LayersPane::menu(const QPoint& pos) {
     QMenu popup(this);
     for(const auto& item:QVector<QStringList>{{"zoom","缩放到图层","zoom"},{"table","属性表 / 像元统计","table"},
         {"style","样式与标注","style"},{"swap","卷帘对比","compare"},{"mountain","地形剖面","profile"},{"layers","复制图层","duplicate"},{"info","图层详情","info"},{"edit","重命名","rename"},
-        {"globe","指定源坐标系","assign"},{"refresh","重新选择编码","encoding"},{"export","导出图层","export"},
+        {"search","条件选择","query"},{"globe","指定源坐标系","assign"},{"refresh","重新选择编码","encoding"},{"export","导出图层","export"},
         {"up","移到顶部","top"},{"down","移到底部","bottom"},{"trash","移除图层","remove"}}) {
         auto* a=popup.addAction(icon(item[0]),item[1]);a->setData(item[2]);
         a->setEnabled(!project.active.isNull());

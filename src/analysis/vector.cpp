@@ -1,4 +1,5 @@
 #include "analysis/vector.h"
+#include "analysis/selection.h"
 #include "core/geo.h"
 #include "core/spatial_index.h"
 #include "core/vector_io.h"
@@ -266,7 +267,7 @@ VectorData single(const QString& op,const VectorData& a,double param) {
     return metric?project(out,parseCrs(a.crs)):out;
 }
 
-VectorData binary(const QString& op,const VectorData& a,const VectorData& b,double param) {
+VectorData binary(const QString& op,const VectorData& a,const VectorData& b,double param,QSet<int>* hits=nullptr,const QSet<int>* scope=nullptr) {
     const bool nearest=op=="nearest" || op=="farther" || op=="nearby";
     const bool join=op=="intersection" || op=="join";
     if ((op=="farther" || op=="nearby") && (!(param>=0) || !std::isfinite(param)))
@@ -288,6 +289,7 @@ VectorData binary(const QString& op,const VectorData& a,const VectorData& b,doub
     SpatialIndex index(other);
     for (int i=0;i<first.features.size();++i) {
         if (i%16==0) progress(double(i)/first.features.size(), nearest?"计算最近距离":"空间索引匹配");
+        if(scope&&!scope->contains(i))continue;
         const auto& f=first.features.at(i);
         if (!present(f.geom)) continue;
         if (nearest) {
@@ -295,6 +297,7 @@ VectorData binary(const QString& op,const VectorData& a,const VectorData& b,doub
             if (row<0) fail("第二个图层没有可供计算的几何。");
             double meters=d*sr.GetLinearUnits();
             if ((op=="farther" && meters<=param) || (op=="nearby" && meters>param)) continue;
+            if(hits){hits->insert(i);continue;}
             auto item=a.features.at(i);
             item.values << other.features[row].fid << meters;
             out.features.append(std::move(item));
@@ -307,15 +310,25 @@ VectorData binary(const QString& op,const VectorData& a,const VectorData& b,doub
             progress();
             const auto& hit=other.features[j];
             CPLErrorReset();
-            bool match=op=="within"?f.geom->Within(hit.geom.get()):f.geom->Intersects(hit.geom.get());
+            const auto* geometry=hit.geom.get();
+            bool match=op=="within"?f.geom->Within(geometry):
+                       op=="contains"?f.geom->Contains(geometry):
+                       op=="touches"?f.geom->Touches(geometry):
+                       op=="crosses"?f.geom->Crosses(geometry):
+                       op=="overlaps"?f.geom->Overlaps(geometry):
+                       f.geom->Intersects(geometry);
             if (CPLGetLastErrorType()>=CE_Failure) gdalError("空间关系判断失败。");
             if (!match) continue;
             ++matches;
-            if (op=="select" || op=="within" || op=="disjoint") break;
+            if (hits || op=="select" || op=="within" || op=="disjoint") break;
             if (join) {
                 auto g=op=="intersection"?owned(f.geom->Intersection(hit.geom.get())):f.geom;
                 emitFeature(out,g,f.values+hit.values);
             } else if (op=="clip" || op=="difference") masks.append(hit.geom);
+        }
+        if (hits) {
+            if((matches>0)!=(op=="disjoint"))hits->insert(i);
+            continue;
         }
         if (op=="count") {
             auto item=f;item.values << qint64(matches);out.features.append(item);
@@ -334,6 +347,19 @@ VectorData binary(const QString& op,const VectorData& a,const VectorData& b,doub
     return out;
 }
 } // namespace
+
+QSet<int> filterByLocation(const VectorData& layer,const VectorData& reference,const QString& relation,
+                           double distance,const RowScope& scope){
+    static const QSet<QString> relations{"select","within","contains","touches","crosses","overlaps","disjoint","nearby","farther"};
+    if(!relations.contains(relation))fail("不支持此空间关系。");
+    progress(0,"检查空间选择图层");
+    checkData(layer);checkData(reference);
+    if(layer.crs.isEmpty()||reference.crs.isEmpty())fail("空间选择需要明确的图层坐标系。");
+    requireValid(layer);requireValid(reference);
+    QSet<int> hits;
+    binary(relation,layer,reference,distance,&hits,scope?&*scope:nullptr);
+    return hits;
+}
 
 VectorData analyzeVector(const QString& op,const VectorData& a,const VectorData* b,double param,const QString& text) {
     progress(0,"检查输入图层");

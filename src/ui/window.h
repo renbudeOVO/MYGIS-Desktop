@@ -133,6 +133,7 @@ class MainWindow final: public QMainWindow {
     void editVertex(QPointF point,double radius,bool insert);
     void moveVertex(QPointF from,QPointF to,double radius);
     void deleteSelection();
+    void selectByCondition(bool spatial);
     void editField(QUuid layer,int row,int col,QVariant value);
     void addField();
     void attributeTool(const QString& id);

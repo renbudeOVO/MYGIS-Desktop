@@ -1,5 +1,6 @@
 #include "ui/attributes.h"
 #include "ui/widgets.h"
+#include "analysis/selection.h"
 #include "core/model.h"
 #include <QAbstractTableModel>
 #include <QHeaderView>
@@ -22,12 +23,6 @@ namespace mygis {
 namespace {
 bool numeric(OGRFieldType type) {
     return type==OFTInteger || type==OFTInteger64 || type==OFTReal;
-}
-QString display(const QVariant& value) {
-    if(value.isNull())return {};
-    if(value.typeId()==QMetaType::Double)return QString::number(value.toDouble(),'g',QLocale::FloatingPointShortest);
-    if(value.typeId()==QMetaType::QByteArray)return QString("二进制 · %1 字节").arg(value.toByteArray().size());
-    return value.toString();
 }
 QString dataType(const Field& f) {
     switch(f.type) {
@@ -91,8 +86,8 @@ public:
         if(role==Qt::UserRole)return v;
         if(role==Qt::DisplayRole&&v.typeId()==QMetaType::Double&&!v.isNull())
             return QString::number(v.toDouble(),'g',10);
-        if(role==Qt::DisplayRole)return v.isNull()?QString("空值"):display(v);
-        if(role==Qt::EditRole || role==Qt::ToolTipRole)return display(v);
+        if(role==Qt::DisplayRole)return v.isNull()?QString("空值"):attributeText(v);
+        if(role==Qt::EditRole || role==Qt::ToolTipRole)return attributeText(v);
         if(role==Qt::ForegroundRole && v.isNull())return QColor("#a1b2b6");
         if(role==Qt::TextAlignmentRole && numeric(field.type))return int(Qt::AlignRight|Qt::AlignVCenter);
         return {};
@@ -122,56 +117,27 @@ public:
 namespace {
 class Filter final : public QSortFilterProxyModel {
     const Layer& layer;
-    QString keyword;
-    int field=-1,op=0;
-    bool marked=false;
+    std::optional<RowPredicate> test;
+    bool invalid=false,marked=false;
 public:
     explicit Filter(const Layer& l,QObject* parent):QSortFilterProxyModel(parent),layer(l){}
-    void update(const QString& s,int f,int o,bool m) {
+    QString update(const QString& value,int field,Comparison comparison,bool onlySelection) {
         beginFilterChange();
-        keyword=s;field=f;op=o;marked=m;
+        test.reset();marked=onlySelection;
+        QString error;
+        if(!value.isEmpty()||!needsValue(comparison)){
+            try{test.emplace(layer.data.fields,Criterion{field,comparison,value});}
+            catch(const std::exception& e){error=QString::fromUtf8(e.what());}
+        }
+        invalid=!error.isEmpty();
         endFilterChange(Direction::Rows);
+        return error;
     }
 protected:
-    bool filterAcceptsRow(int r,const QModelIndex&) const override {
-        if(r<0||r>=layer.data.features.size())return false;
+    bool filterAcceptsRow(int r,const QModelIndex&)const override {
+        if(invalid||r<0||r>=layer.data.features.size())return false;
         if(marked&&!layer.selected.contains(r))return false;
-        if(keyword.isEmpty()&&op<8)return true;
-        const auto& feature=layer.data.features.at(r);
-        auto matches=[&](int i) {
-            if(i>=feature.values.size() || i>=layer.data.fields.size())return false;
-            const auto& v=feature.values[i];
-            if(op==8)return v.isNull();
-            if(op==9)return !v.isNull();
-            if(v.isNull())return false;
-            if(op==0 || op==1)return display(v).contains(keyword,Qt::CaseInsensitive)==(op==0);
-            auto type=layer.data.fields[i].type;
-            int compare=0;
-            if(numeric(type)) {
-                bool ok;
-                if(type==OFTReal) {
-                    const auto a=v.toDouble(),b=keyword.toDouble(&ok);
-                    compare=(a>b)-(a<b);
-                } else {
-                    const auto a=v.toLongLong(),b=keyword.toLongLong(&ok);
-                    compare=(a>b)-(a<b);
-                }
-                if(!ok)return false;
-            } else compare=display(v).compare(keyword,Qt::CaseInsensitive);
-            switch(op) {
-            case 2:return compare==0;
-            case 3:return compare!=0;
-            case 4:return compare>0;
-            case 5:return compare>=0;
-            case 6:return compare<0;
-            case 7:return compare<=0;
-            default:return false;
-            }
-        };
-        if(field>=0)return matches(field);
-        bool inverse=op==1||op==3;
-        for(int i=0;i<feature.values.size();++i)if(matches(i)!=inverse)return !inverse;
-        return inverse;
+        return !test||test->matches(layer.data.features.at(r));
     }
 };
 }
@@ -186,16 +152,17 @@ AttributePane::AttributePane() {
     fields->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     fields->setMaximumWidth(175);fields->setObjectName("attributeField");
     compare=new QComboBox;compare->setObjectName("attributeOperator");
-    compare->addItems({"包含","不包含","等于","不等于","大于","大于等于","小于","小于等于","为空","非空"});
+    for(int i=0;i<=int(Comparison::NotBlank);++i)compare->addItem(comparisonName(Comparison(i)));
     search=new QLineEdit;search->setPlaceholderText("筛选属性");search->setObjectName("attributeFilter");
     search->setClearButtonEnabled(true);search->setMinimumWidth(90);
     bar->addWidget(fields,2);bar->addWidget(compare);bar->addWidget(search,3);
-    auto* markAll=button("选择结果","select");markAll->setObjectName("markResults");bar->addWidget(markAll);
+    markAll=button("选择结果","select");markAll->setObjectName("markResults");bar->addWidget(markAll);
     selected=new QCheckBox("仅选中");bar->addWidget(selected);
     auto add=[&](QString img,QString hint,QString action) {
         auto* b=tool(img,{},hint);bar->addWidget(b);
         connect(b,&QToolButton::clicked,this,[this,action]{emit command(action);});
     };
+    add("search","多条件选择与空间选择  Ctrl+Shift+F","query");
     add("zoom","定位到所选要素  Ctrl+J","zoomSelection");
     add("minus","清除选择","clear");
     add("plus","新建字段","addField");
@@ -243,7 +210,7 @@ AttributePane::AttributePane() {
         std::sort(indices.begin(),indices.end(),[](auto a,auto b){return a.row()<b.row();});
         for(const auto& idx:indices) {
             QStringList values;
-            for(int c=1;c<proxy->columnCount();++c)values<<display(idx.siblingAtColumn(c).data(Qt::UserRole)).replace('\t',' ').replace('\n',' ');
+            for(int c=1;c<proxy->columnCount();++c)values<<attributeText(idx.siblingAtColumn(c).data(Qt::UserRole)).replace('\t',' ').replace('\n',' ');
             lines<<values.join('\t');
         }
         if(!lines.isEmpty())QApplication::clipboard()->setText(lines.join("\r\n"));
@@ -277,14 +244,23 @@ QVector<int> AttributePane::visibleRows() const {
     for(int i=0;i<proxy->rowCount();++i)result<<proxy->mapToSource(proxy->index(i,0)).row();
     return result;
 }
+std::optional<QSet<int>> AttributePane::restrictedRows(QUuid id)const{
+    if(isHidden()||layer.id!=id||proxy->rowCount()==model->rowCount())return {};
+    auto rows=visibleRows();
+    return QSet<int>(rows.begin(),rows.end());
+}
 void AttributePane::filter() {
     if(syncing)return;
     syncing=true;
-    search->setEnabled(compare->currentIndex()<8);
-    static_cast<Filter*>(proxy)->update(search->text().trimmed(),fields->currentIndex()-1,compare->currentIndex(),selected->isChecked());
+    auto comparison=Comparison(compare->currentIndex());
+    search->setEnabled(needsValue(comparison));
+    conditionError=static_cast<Filter*>(proxy)->update(search->text(),fields->currentIndex()-1,comparison,selected->isChecked());
+    search->setToolTip(conditionError);
+    markAll->setEnabled(conditionError.isEmpty());
     syncing=false;sync();
 }
 void AttributePane::updateSummary() {
+    if(!conditionError.isEmpty()){summary->setText(conditionError);return;}
     summary->setText(QString("显示 %1 / %2 行   ·   已选 %3").arg(proxy->rowCount()).arg(model->rowCount()).arg(layer.selected.size()));
 }
 void AttributePane::sync() {

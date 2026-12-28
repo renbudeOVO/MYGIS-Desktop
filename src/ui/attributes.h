@@ -1,6 +1,8 @@
 #pragma once
 #include "core/model.h"
 #include <QFrame>
+#include <optional>
+class QPushButton;
 class QTableView;
 class QLabel;
 class QLineEdit;
@@ -19,6 +21,8 @@ class AttributePane final:public QFrame {
     QLabel* label;
     QLabel* summary;
     QLineEdit* search;
+    QPushButton* markAll;
+    QString conditionError;
     QComboBox* fields;
     QComboBox* compare;
     QCheckBox* selected;
@@ -31,6 +35,7 @@ public:
     AttributePane();
     void setLayer(const Layer* active);
     void showLastColumn();
+    std::optional<QSet<int>> restrictedRows(QUuid id) const;
 signals:
     void closePane();
     void mark(QUuid id,QVector<int> rows);
