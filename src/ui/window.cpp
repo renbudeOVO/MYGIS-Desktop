@@ -498,6 +498,16 @@ void MainWindow::command(const QString& action) {
         if(action=="polygon"){beginDraw(Mode::Polygon);return;}
         if(!active()){notify("请先添加数据，或从工程菜单打开练习地图。");return;}
         auto i=activeRow();
+        if(action=="compare"){process("compare");return;}
+        if(action=="duplicate"){
+            auto next=project;
+            auto copy=*active();copy.id=QUuid::createUuid();copy.selected.clear();
+            copy.name+=" · 副本";
+            next.active=copy.id;next.layers.insert(i,copy);
+            commit(std::move(next),"复制图层");
+            notify("已添加副本，样式可独立调整。原始文件仍由两层共用。");
+            return;
+        }
         if(action=="table"){tableToggle();return;}
         if(action=="info"){info();return;}
         if(action=="style"){style();return;}

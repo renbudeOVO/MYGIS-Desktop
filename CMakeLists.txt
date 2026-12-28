@@ -62,6 +62,7 @@ target_link_libraries(mygis_core PUBLIC Qt6::Core Qt6::Gui ${GDAL_LIB} ${PROJ_LI
 
 add_library(mygis_ui STATIC
   src/ui/widgets.cpp
+  src/ui/comparison.cpp
   src/ui/canvas_edit.cpp
   src/ui/registration.cpp
   src/ui/window_attributes.cpp

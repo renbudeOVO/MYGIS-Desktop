@@ -82,6 +82,7 @@ signals:
     void drawError(QString text);
     void escape();
 protected:
+    virtual void paintRasterFrame(QPainter& painter,const QTransform& transform) const;
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void mousePressEvent(QMouseEvent*) override;

@@ -22,6 +22,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QShortcut>
+#include <QSlider>
 #include <QCheckBox>
 #include <QSettings>
 #include <QStandardPaths>
@@ -233,6 +234,37 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     CHECK(failure.isEmpty() && selectedLayer(win).raster);
     CHECK(selectedLayer(win).image.bands==1&&selectedLayer(win).image.type=="Float32");
     capture(&win,"result-ndvi");
+    QTimer::singleShot(120,qApp,[]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="no comparison widget";return;}
+        try{
+            auto* view=need(dialog->findChild<Canvas*>("swipeCanvas"));
+            auto* second=need(dialog->findChild<Canvas*>("secondFrame"));
+            auto* slider=need(dialog->findChild<QSlider*>("comparisonDivider"));
+            auto* mode=need(dialog->findChild<QComboBox*>("comparisonMode"));
+            wait(view);wait(second);
+            CHECK(view->currentFrame().view==second->currentFrame().view);
+            CHECK(view->currentFrame().image!=second->currentFrame().image);
+            auto p=view->rect().center();
+            QTest::mousePress(view,Qt::LeftButton,{},p);
+            QTest::mouseRelease(view,Qt::LeftButton,{},p-QPoint(110,0));
+            CHECK(slider->value()<470);
+            click(dialog,"交换");wait(view);wait(second);
+            QTest::mouseClick(view,Qt::LeftButton,{},p+QPoint(33,41));QTest::qWait(80);
+            auto* samples=need(dialog->findChild<QLineEdit*>("comparisonSamples"));
+            CHECK(samples->isVisible()&&samples->text().contains("B4")&&samples->text().count("B1")==2);
+            wait(view);wait(second);capture(dialog,"compare");
+            mode->setCurrentIndex(1);slider->setValue(640);capture(dialog,"compare-h");
+            mode->setCurrentIndex(2);slider->setValue(400);capture(dialog,"blend");
+            click(dialog,"清除取样");click(dialog,"重叠范围");
+            wait(view);wait(second);CHECK(view->currentFrame().view==second->currentFrame().view);
+            click(dialog,"完成");
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    tools->open("compare");CHECK(failure.isEmpty());
+    auto sourceId=selectedLayer(win).id;
+    layerList->command("duplicate");CHECK(selectedLayer(win).id!=sourceId);
+    layerList->command("undo");CHECK(selectedLayer(win).id==sourceId);
     plan("stats",{},450);layerList->command("table");
     plan("style-raster",{},500);layerList->command("style");
     plan("info");layerList->command("info");
@@ -470,7 +502,7 @@ void run(QApplication& app) {
     verifyParameters(&window,project);
     for(auto& item:catalog()) {
         if(item.id=="calc"||item.id=="match"||item.id=="summary")continue;
-        if(item.id=="georef")continue;
+        if(item.id=="georef"||item.id=="compare")continue;
         if(item.id=="stats"||item.id=="batch"||item.id=="route"||item.id=="coordinates")continue;
         ToolDialog dialog(&window,project,item.id);
         CHECK(!dialog.windowTitle().isEmpty()&&byText(&dialog,"运行并添加"));

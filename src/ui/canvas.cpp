@@ -198,13 +198,16 @@ void Canvas::resizeEvent(QResizeEvent*) {
     compass->move(width()-compass->width()-6,13);
     redraw();
 }
+void Canvas::paintRasterFrame(QPainter& painter,const QTransform& transform)const{
+    painter.drawImage(transform.mapRect(frame.view),frame.image);
+}
 void Canvas::paintEvent(QPaintEvent*) {
     QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
     p.fillRect(rect(),QColor("#f3f4ee"));
     auto tx=toScreen(view(),size());
     if (!frame.image.isNull() && !project.layers.isEmpty()) {
         p.setRenderHint(QPainter::SmoothPixmapTransform,true);
-        p.drawImage(tx.mapRect(frame.view),frame.image);
+        paintRasterFrame(p,tx);
         paintScale(p,{25.,double(height()-20)},frame.metersPerPixel*devicePixelRatioF()*view().width()/frame.view.width());
     } else if(project.layers.isEmpty()) {
         p.fillRect(rect(),QColor("#f2f6f6"));

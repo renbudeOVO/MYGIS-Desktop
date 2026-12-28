@@ -59,6 +59,12 @@ QString record(const Project& project,const Operation& req,const OperationResult
 }
 void MainWindow::process(const QString& id,const QRectF& clip) {
     if(id=="calc"||id=="summary"||id=="match"){attributeTool(id);return;}
+    if(id=="compare"){
+        if(project.layers.isEmpty())chooseData();
+        if(project.layers.isEmpty())return;
+        Project scene=project;scene.view=canvas->view();
+        compareLayers(this,scene);return;
+    }
     if(id=="georef"){georeference();return;}
     if(id=="coordinates"){coordinates();return;}
     if(id=="route"){planRoute();return;}
