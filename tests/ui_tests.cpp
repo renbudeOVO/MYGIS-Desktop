@@ -342,6 +342,24 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     capture(&win,"result-route");
     layerList->command("undo");wait(map);
     CHECK(win.state().active==activeId);
+    QTimer::singleShot(100,qApp,[]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="missing service";return;}
+        try{
+            auto* sites=need(dialog->findChild<QComboBox*>("serviceSites"));
+            auto* places=need(dialog->findChild<QComboBox*>("serviceTargets"));
+            CHECK(sites->currentText().startsWith("公交站点"));
+            int index=places->findText("城市地块",Qt::MatchStartsWith);CHECK(index>0);places->setCurrentIndex(index);
+            CHECK(need(dialog->findChild<QDoubleSpinBox*>("serviceBudget"))->value()==500.);
+            QTest::qWait(20);capture(dialog,"tool-service");click(dialog,"计算可达范围");
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    tools->open("service");wait(map);
+    CHECK(failure.isEmpty()&&win.state().layers.size()==savedLayers+3);
+    CHECK(selectedLayer(win).name.startsWith("路网可达")&&selectedLayer(win).data.features.size()>10);
+    CHECK(win.state().layers[1].data.features.size()==810&&win.state().history.last().contains("149 / 810"));
+    capture(&win,"result-service");
+    layerList->command("undo");wait(map);CHECK(win.state().active==activeId);
     for(auto spectralOp:QStringList{"pca","kmeans"}) {
         plan("tool-"+spectralOp,"运行并添加");
         tools->open(spectralOp);wait(map);
@@ -742,7 +760,7 @@ void run(QApplication& app) {
     for(auto& item:catalog()) {
         if(item.id=="calc"||item.id=="match"||item.id=="summary")continue;
         if(item.id=="georef"||item.id=="compare"||item.id=="profile")continue;
-        if(item.id=="stats"||item.id=="batch"||item.id=="route"||item.id=="coordinates")continue;
+        if(item.id=="stats"||item.id=="batch"||item.id=="route"||item.id=="service"||item.id=="coordinates")continue;
         ToolDialog dialog(&window,project,item.id);
         CHECK(!dialog.windowTitle().isEmpty()&&byText(&dialog,"运行并添加"));
     }

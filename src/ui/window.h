@@ -51,7 +51,8 @@ class MainWindow final: public QMainWindow {
     RouteOptions routing;
     bool routeSelection=false;
     bool routeMotor=false;
-    void planRoute();
+    void planRoute(bool service=false);
+    void calculateService(QUuid facilities,QUuid locations,bool limitSites,bool limitTargets,bool inbound,double budget);
     void finishRoute(const QPolygonF& stops);
     QUuid clipSource;
     QString clipDestination;

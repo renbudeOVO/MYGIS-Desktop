@@ -88,7 +88,7 @@ void MainWindow::process(const QString& id,const QRectF& clip) {
     }
     if(id=="georef"){georeference();return;}
     if(id=="coordinates"){coordinates();return;}
-    if(id=="route"){planRoute();return;}
+    if(id=="route"||id=="service"){planRoute(id=="service");return;}
     if(id=="batch"){batchConvert(this);return;}
     auto ready=[&] {
         int rasters=0,vectors=0;

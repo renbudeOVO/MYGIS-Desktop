@@ -24,6 +24,8 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/analysis/service.cpp
+  src/analysis/network.cpp
   src/analysis/selection.cpp
   src/core/vector_export.cpp
   src/analysis/profile.cpp
@@ -129,6 +131,7 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(service_tests)
   add_gis_test(selection_tests)
   add_gis_test(export_tests)
   add_gis_test(profile_tests)
