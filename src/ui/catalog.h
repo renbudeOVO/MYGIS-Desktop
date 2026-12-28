@@ -15,6 +15,8 @@ struct ToolSpec {
 };
 const QVector<ToolSpec>& catalog();
 const ToolSpec& spec(const QString& id);
+int relevance(const QString& query,const QString& title,const QString& keywords,const QString& body);
+QVector<const ToolSpec*> matchingTools(const QString& query);
 class Toolbox final : public QFrame {
     Q_OBJECT
     QLineEdit* search;

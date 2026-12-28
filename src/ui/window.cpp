@@ -220,7 +220,7 @@ void MainWindow::signalsAndKeys() {
     connect(layers,&LayersPane::opacityChanged,this,[this](double v){
         changeLayer("图层不透明度",[v](Layer& l){l.opacity=v;},1);
     });
-    connect(tools,&Toolbox::open,this,[this](const QString& id) {guard(this,[&]{process(id);});});
+    connect(tools,&Toolbox::open,this,&MainWindow::openTool);
     connect(tools,&Toolbox::closePane,this,[this]{showTools(false);});
     connect(table,&AttributePane::closePane,table,&QWidget::hide);
     connect(table,&AttributePane::mark,this,[this](QUuid id,QVector<int> rows){select(id,rows);});
@@ -506,6 +506,11 @@ void MainWindow::tableToggle(bool force) {
     vertical->setSizes({vertical->height()-h,h});
     layers->revealActive();
 }
+void MainWindow::openTool(const QString& id) {
+    if(id.isEmpty())return;
+    if(id.startsWith('@'))command(id.mid(1));
+    else guard(this,[&]{process(id);});
+}
 void MainWindow::command(const QString& action) {
     guard(this,[&] {
         if(action=="quit"){close();return;}
@@ -533,6 +538,9 @@ void MainWindow::command(const QString& action) {
         if(action=="polygon"){beginDraw(Mode::Polygon);return;}
         if(!active()){notify("请先添加数据，或从工程菜单打开练习地图。");return;}
         auto i=activeRow();
+        if(action=="area"||action=="distance"){
+            setMode(action=="area"?Mode::Area:Mode::Distance);canvas->setFocus();return;
+        }
         if(action=="compare"||action=="profile"){process(action);return;}
         if(action=="duplicate"){
             auto next=project;

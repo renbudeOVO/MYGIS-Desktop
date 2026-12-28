@@ -7,6 +7,7 @@
 #include <QScrollBar>
 #include <QPainter>
 #include <QKeyEvent>
+#include <algorithm>
 
 namespace mygis {
 const QVector<ToolSpec>& catalog() {
@@ -132,6 +133,65 @@ const ToolSpec& spec(const QString& id) {
 }
 
 
+// Menu commands are offered for keyword searches but are not analysis operations.
+// The prefix keeps e.g. the sample project separate from raster sampling.
+const QVector<ToolSpec>& mapCommands() {
+    using enum Domain;
+    static const QVector<ToolSpec> actions{
+        {"@distance","测距","沿图上折线测量地表距离","ruler",Workflow,"测量距离 测量长度 量距离 量长度 直线距离 米 千米 海里 英尺 ruler"},
+        {"@area","测面积","勾画边界，查看面积和周长","area",Workflow,"测面 测量面积 量面积 量地 亩 公顷 平方米 周长"},
+        {"@import","添加数据","打开本地地图、影像或坐标表格","plus",Workflow,"打开文件 加载 导入表格 导入数据 经纬度坐标表 Excel xlsx ods csv tsv wkt 导入点 xy shp geojson tif gpkg"},
+        {"@sample","打开练习地图","在青屿湾试用所有工具","layers",Workflow,"教程 案例 练习数据 示例 演示 青屿湾"},
+        {"@find","查找要素与书签","跨图层查找名称，跳转到收藏位置","search",Workflow,"查找地名 定位 搜索要素 书签 查找地块 站名 Ctrl+F"},
+        {"@bookmark","收藏当前位置","给当前地图范围添加书签","target",Workflow,"添加书签 位置收藏 Ctrl+D"},
+        {"@table","属性表","查看要素字段或图像的像元统计","table",Workflow,"筛选属性 属性查询 按条件选择 查询表 多条件 筛选数据 F6"},
+        {"@export","导出当前图层","选择字段、格式、坐标系和保存位置","export",Workflow,"导出数据 另存图层 格式转换 矢量转格式 保存选中要素 导出表格 x y csv shp geojson gpkg geopackage kml fgb"},
+        {"@multiExport","多个图层存入 GeoPackage","把多份矢量数据集中到同一文件","layers",Workflow,"打包矢量 多图层导出 多个矢量图层存入 gpkg"},
+        {"@pack","打包工程与数据","复制工程和所需数据，方便迁移","folder",Workflow,"打包项目 带走工程 分享数据 迁移工程 复制工程"},
+        {"@layout","地图排版与输出","制作带图例、比例尺和指北针的地图","print",Workflow,"制图 打印 导出地图 导出图片 地图输出 pdf png geotiff 世界文件 排版"},
+        {"@style","图层样式","更改配色、符号、标注或波段显示","edit",Workflow,"改颜色 渲染 配色 分级设色 分类样式 标签 标注 符号化 RGB 拉伸 真彩色"},
+        {"@info","图层详情","查看数据来源、范围、字段和坐标系","info",Workflow,"图层信息 元数据 数据源 投影信息 分辨率 坐标系信息"},
+        {"@crs","地图显示坐标系","更改地图显示投影，保留原始数据","globe",Workflow,"显示坐标系 地图坐标系 工程坐标系 动态投影 EPSG"},
+        {"@assign","指定源坐标系","为坐标数值指定正确的原始定义","globe",Workflow,"定义投影 缺少投影 无坐标系 指定坐标系 prj CRS"},
+        {"@encoding","重新选择编码","尝试修正源数据中的文字乱码","swap",Workflow,"乱码 中文编码 文字不对 gbk gb18030 utf-8 shp"},
+        {"@point","新建点图层","在地图上画点，填写属性","point",Workflow,"标点 绘制点 新建图层"},
+        {"@line","新建线图层","沿地图绘制线条","line",Workflow,"画线 画折线 描边 绘制线 新建图层"},
+        {"@polygon","新建面图层","沿范围边界勾画多边形","polygon",Workflow,"画面 画多边形 绘制面 画地块 新建图层"},
+        {"@vertex","编辑顶点","移动、添加或移除要素顶点","edit",Workflow,"编辑节点 节点编辑 修改形状 捕捉 吸附"},
+        {"@history","分析历史","查看处理参数和操作记录","clock",Workflow,"工具历史 记录 历史记录 处理过程"}
+    };
+    return actions;
+}
+
+int relevance(const QString& query,const QString& title,const QString& keywords,const QString& body) {
+    auto normalize=[](const QString& s){return s.normalized(QString::NormalizationForm_KC).toCaseFolded().simplified();};
+    const QString q=normalize(query);
+    if(q.isEmpty())return 0;
+    auto name=normalize(title);
+    if(name==q)return 100000;
+    const QString tags=normalize(keywords);
+    const QString detail=normalize(body);
+    int score=name.startsWith(q)?2500:name.contains(q)?2000:0;
+    for(const auto& term:q.split(' ')) {
+        if(name.contains(term))score+=100;
+        else if(tags.contains(term))score+=60;
+        else if(detail.contains(term))score+=10;
+        else return -1;
+    }
+    return score;
+}
+QVector<const ToolSpec*> matchingTools(const QString& query) {
+    QVector<QPair<int,const ToolSpec*>> hits;
+    for(const auto* list:{&catalog(),&mapCommands()})for(const auto& t:*list) {
+        int rank=relevance(query,t.name,t.keywords+" "+t.id,t.description);
+        if(rank>=0)hits.append({rank,&t});
+    }
+    std::stable_sort(hits.begin(),hits.end(),[](const auto& a,const auto& b){return a.first>b.first;});
+    QVector<const ToolSpec*> ordered;
+    for(auto hit:hits)ordered<<hit.second;
+    return ordered;
+}
+
 namespace {
 class Tile final : public QAbstractButton {
     const ToolSpec& def;
@@ -143,6 +203,10 @@ public:
         setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
         setAccessibleName(def.name);setToolTip(def.name+"\n"+def.description);
         setObjectName("action-"+def.id);
+    }
+    void keyPressEvent(QKeyEvent* event)override{
+        if(event->key()==Qt::Key_Return||event->key()==Qt::Key_Enter)click();
+        else QAbstractButton::keyPressEvent(event);
     }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
@@ -197,7 +261,7 @@ Toolbox::Toolbox() {
     connect(filters,&QButtonGroup::idClicked,this,[this,scroll]{
         search->clear();rebuild();scroll->verticalScrollBar()->setValue(0);
     });
-    connect(search,&QLineEdit::textChanged,this,&Toolbox::rebuild);
+    connect(search,&QLineEdit::textChanged,this,[this,scroll]{rebuild();scroll->verticalScrollBar()->setValue(0);});
     connect(search,&QLineEdit::returnPressed,this,[this] {
         for(int i=0;i<cards->count();++i)
             if (auto* b=qobject_cast<QAbstractButton*>(cards->itemAt(i)->widget())) {b->click();break;}
@@ -219,18 +283,19 @@ void Toolbox::rebuild() {
         auto* b=new Tile(t);++count;
         connect(b,&QAbstractButton::clicked,this,[this,id=t.id]{emit open(id);});cards->addWidget(b);
     };
-    if(q.isEmpty() && group==0) {
+    if(!q.isEmpty()) {
+        auto found=matchingTools(q);
+        if(!found.isEmpty())header(QString("工具与操作   %1").arg(found.size()));
+        for(auto* hit:found)entry(*hit);
+    }else if(group==0) {
         header("常用分析");
         for(auto id:{"farther","buffer","route","clip","geometry","coordinates"}) entry(spec(id));
         header("遥感与转换");
         for(auto id:{"convert","stack","rclip","ndvi","formula","batch"}) entry(spec(id));
     } else {
-        if (!q.isEmpty()) header("全部工具的搜索结果");
         int section=-1;
         for(const auto& t:catalog()) {
-            if (!q.isEmpty()) {
-                if (!(t.name+t.description+t.keywords+t.id).contains(q,Qt::CaseInsensitive))continue;
-            } else {
+            {
                 if (group==1 && t.domain==Domain::Raster) continue;
                 if (group==2 && t.domain==Domain::Vector) continue;
                 if (int(t.domain)!=section) {

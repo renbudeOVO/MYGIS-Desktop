@@ -170,5 +170,5 @@ void MainWindow::style() {
         l.symbol=layer.symbol;l.rasterStyle=layer.rasterStyle;l.opacity=layer.opacity;
     });
 }
-void MainWindow::help(){guide(this);}
+void MainWindow::help(){openTool(guide(this));}
 }

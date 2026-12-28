@@ -124,6 +124,7 @@ class MainWindow final: public QMainWindow {
     void style();
     void showHistory();
     void help();
+    void openTool(const QString& id);
     void tableToggle(bool force=false);
     void process(const QString& id,const QRectF& clip={});
     void command(const QString& action);

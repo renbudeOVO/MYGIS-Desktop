@@ -12,5 +12,5 @@ std::optional<Layer> profileDialog(QWidget* parent,const Project& project);
 QString vectorExportDialog(QWidget* host,const Project& scene,const Layer* active);
 void compareLayers(QWidget* parent,const Project& scene);
 void exportLayout(QWidget* host,const Project& project,const QString& name);
-void guide(QWidget* host);
+QString guide(QWidget* host);
 }

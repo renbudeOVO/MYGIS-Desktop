@@ -388,6 +388,35 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     if(table->isVisible())click(&win,"属性表");
     plan("style-vector",{},450);layerList->command("style");
     plan("help");layerList->command("help");
+    auto top=[](const QString& query){
+        auto results=matchingTools(query);
+        return results.isEmpty()?QString{}:results.first()->id;
+    };
+    CHECK(top("量地")=="@area"&&top("测距")=="@distance"&&top("定义投影")=="@assign");
+    CHECK(top("栅格 投影")=="rproject"&&top("ENVI 转换")=="convert"&&top("ＤｉｊｋＳＴＲＡ")=="route");
+    CHECK(top("KML")=="@export" &&top("导入表格")=="@import");
+    CHECK(top("采样点提取")=="sample"&&top("练习地图")=="@sample");
+    QTimer::singleShot(100,qApp,[]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="missing help";return;}
+        try {
+            auto* query=need(dialog->findChild<QLineEdit*>("guideQuery"));
+            auto* items=need(dialog->findChild<QListWidget*>("guidePages"));
+            auto* open=need(dialog->findChild<QPushButton*>("primary"));
+            CHECK(items->count()>=catalog().size()+16);
+            query->setText("a404-nohits");CHECK(items->count()==0&&open->isHidden());
+            query->setText("途经点 路网");QTest::qWait(15);
+            CHECK(items->count()>=1 && open->text().contains("最短路径"));
+            capture(dialog,"help-route");
+            query->setText("量地");CHECK(open->isVisible()&&open->text().contains("测面积"));
+            open->click();
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    layerList->command("help");CHECK(failure.isEmpty()&&map->currentMode()==Mode::Area);
+    auto* quick=need(tools->findChild<QLineEdit*>("search"));
+    quick->setText("测距");QTest::keyClick(quick,Qt::Key_Return);
+    CHECK(map->currentMode()==Mode::Distance);click(&win,"识别");
+    quick->setText("坐标系");QTest::qWait(30);capture(&win,"search-tools");quick->clear();
     plan("print",{},680);layerList->command("layout");
     plan("batch");layerList->command("batch");
     plan("history");layerList->command("history");
