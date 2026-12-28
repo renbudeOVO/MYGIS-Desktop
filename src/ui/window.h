@@ -1,0 +1,128 @@
+#pragma once
+#include "core/model.h"
+#include "ui/canvas.h"
+#include <QMainWindow>
+#include <QLockFile>
+#include <QAction>
+#include <QPointer>
+#include <QTimer>
+#include <QUndoStack>
+#include <QToolButton>
+#include <functional>
+
+class QSplitter;
+class QLabel;
+class QPushButton;
+class QMenu;
+class QVBoxLayout;
+class QHBoxLayout;
+class QShortcut;
+
+namespace mygis {
+class LayersPane;
+class Toolbox;
+class AttributePane;
+class HistoryCommand;
+class MainWindow final: public QMainWindow {
+    Q_OBJECT
+    friend class HistoryCommand;
+    Project project;
+    QString filename;
+    bool demo=false;
+    bool viewChanged=false;
+    QString recoveryFile;
+    QString recoveredFrom;
+    std::unique_ptr<QLockFile> sessionLock;
+    bool writingDraft=false;
+    QTimer autosave;
+    QUndoStack undo;
+    LayersPane* layers=nullptr;
+    Toolbox* tools=nullptr;
+    QSplitter* horizontal=nullptr;
+    QSplitter* vertical=nullptr;
+    QToolButton* toolboxToggle=nullptr;
+    AttributePane* table=nullptr;
+    Canvas* canvas=nullptr;
+    QWidget* welcome=nullptr;
+    QWidget* inspector=nullptr;
+    QLabel* title=nullptr;
+    QLabel* coords=nullptr;
+    QLabel* status=nullptr;
+    QLabel* scale=nullptr;
+    QLabel* notification=nullptr;
+    QToolButton* reference=nullptr;
+    QToolButton* saveAction=nullptr;
+    QTimer toastTimer;
+    QHash<Mode,QToolButton*> modes;
+    QVector<QToolButton*> toolbar;
+    QMenu* recent=nullptr;
+    QString lastError;
+
+    void setupHeader(QVBoxLayout* layout);
+    void setupToolbar(QVBoxLayout* layout);
+    void setupBody(QVBoxLayout* layout);
+    void setupFooter(QVBoxLayout* layout);
+    void signalsAndKeys();
+    void menuActions(QMenu* menu,const QVector<QStringList>& actions);
+    void updateRecent();
+    void notify(const QString& message,int ms=4000);
+    void hint(const QString& message);
+    void updateTitle();
+    void refresh(bool reset=false);
+    void setMode(Mode mode);
+    void showTools(bool visible);
+    void updateFloating();
+    void showValues(const QString& name,const QVector<QPair<QString,QString>>& rows);
+    void inspectPixel(QUuid id,QPointF location);
+    void select(QUuid layer,QVector<int> rows,bool toggle=false,bool inspect=false);
+    void setActive(QUuid id);
+    Layer* active();
+    int activeRow() const;
+    void commit(Project next,const QString& label,int merge=-1,bool changeView=false);
+    void restore(const Project& next,bool changeView);
+    void changeLayer(const QString& label,const std::function<void(Layer&)>& mutate,int merge=-1);
+
+    bool approveReplace();
+    bool save(bool as=false);
+    bool load(const QString& path,bool recovery=false);
+    void recoverIfNeeded();
+    void autosaveDraft();
+    void clearDraft();
+    void recordRecent(const QString& path);
+    void chooseData();
+    void chooseProject();
+    void addData(const QStringList& files);
+    void newProject(bool sample=false);
+    void exportData();
+    void exportMap();
+    void mapCrs();
+    void assignCrs();
+    void encoding();
+    void info();
+    void style();
+    void showHistory();
+    void help();
+    void tableToggle(bool force=false);
+    void process(const QString& id,const QRectF& clip={});
+    void command(const QString& action);
+    void beginDraw(Mode mode);
+    void newFeature(Geometry g);
+    void moveVertex(QPointF from,QPointF to,double radius);
+    void deleteSelection();
+    void editField(QUuid layer,int row,int col,QVariant value);
+    void addField();
+    void zoomSelection();
+
+protected:
+    void resizeEvent(QResizeEvent*) override;
+    void closeEvent(QCloseEvent*) override;
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dropEvent(QDropEvent*) override;
+    bool eventFilter(QObject*,QEvent*) override;
+public:
+    explicit MainWindow();
+    void start(const QStringList& files={},bool checkDraft=true);
+    const Project& state() const {return project;}
+    Canvas* map() const {return canvas;}
+};
+}

@@ -94,4 +94,3 @@ struct Stretch {
 
 Stretch displayStretch(const QString& path,Band& band,bool equalize,const RasterStyle& style);
 }
-

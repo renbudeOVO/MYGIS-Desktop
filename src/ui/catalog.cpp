@@ -1,0 +1,227 @@
+#include "ui/catalog.h"
+#include "ui/widgets.h"
+#include "core/context.h"
+#include <QButtonGroup>
+#include <QLineEdit>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QPainter>
+#include <QKeyEvent>
+
+namespace mygis {
+const QVector<ToolSpec>& catalog() {
+    using enum Domain;
+    static const QVector<ToolSpec> tools{
+        {"farther","查找服务盲区","哪些地块离最近的车站超过 500 米？","point",Vector,"最近距离 公交 远离 可达性",
+            "按几何边界之间的最短直线距离筛选。站点落在地块内部时距离为 0，这个结果不等同于步行路程。"},
+        {"buffer","缓冲区","在点、线、面周围划出指定距离","buffer",Vector,"周边 范围 buffer",
+            "每个要素生成一个独立缓冲区。若要去掉重叠部分，可对结果再运行「融合」。负距离仅用于面向内收缩。"},
+        {"clip","裁剪矢量","仅保留边界内的部分","crop",Vector,"裁剪 遮罩 clip","将第二图层作为裁剪边界，输出保留第一图层属性。"},
+        {"nearest","最近距离","为每条记录找到最近的要素","target",Vector,"near distance 邻近",
+            "增加 near_fid 和 near_m 两列，分别表示最近要素的源编号和最短直线距离（米）。"},
+        {"nearby","查找周边要素","找出距离不超过指定米数的要素","point",Vector,"半径 范围 near"},
+        {"geometry","面积与长度","给属性表增加面积和长度字段","ruler",Vector,"geometry 面积 测量 周长",
+            "使用 WGS 84 椭球。长度以米计，面积以平方米计。面周长包括内环，面积扣除孔洞。"},
+        {"intersection","相交分析","取交集并连接双方属性","overlap",Vector,"overlay 叠加 intersection",
+            "每对相交要素生成记录，第二图层的字段加 b_ 前缀。边界相接可能生成线或点，可用 GeoPackage 保存混合结果。"},
+        {"difference","擦除","从第一图层中扣除重叠部分","overlap",Vector,"erase 差集 difference"},
+        {"union","合并覆盖范围","将两个图层融合成一个整体","layers",Vector,"union 汇总",
+            "先合并所有几何再消除内部边界。结果存为一个要素，保留来源要素数量。"},
+        {"dissolve","融合","按字段分组，消除组内边界","layers",Vector,"合并 dissolve",
+            "不指定字段时融合整个图层。指定字段时，每个不同值生成一个结果。"},
+        {"select","按相交关系提取","提取与另一个图层相交的完整要素","select",Vector,"空间选择 相交 筛选"},
+        {"within","按包含关系提取","只保留完全位于另一个要素内的对象","select",Vector,"空间选择 包含 within"},
+        {"disjoint","提取不相交要素","保留与另一图层没有交集的对象","select",Vector,"空间选择 不相交"},
+        {"join","空间连接","按位置匹配，给记录追加字段","table",Vector,"spatial join 属性",
+            "每对匹配记录输出一行，保留第一图层的几何。第二图层字段使用 b_ 前缀。"},
+        {"count","按位置计数","统计各区域内相交的要素数量","stats",Vector,"点计数 相交 count",
+            "同一对象可以与多个区域相交。生成 n_hits 字段，边界相接也会计入。"},
+        {"centroid","质心","生成几何重心点","target",Vector,"中心 centroid",
+            "凹多边形或有内环的面，其质心可能在面外。需要面内点时，请选择「内部代表点」。"},
+        {"surface","内部代表点","为面生成一个位于内部的点","point",Vector,"面内点 point on surface"},
+        {"hull","整体凸包","生成包住所有要素的最小凸形","polygon",Vector,"convex hull 凸包"},
+        {"convex","逐要素凸包","分别为各个要素计算凸包","polygon",Vector,"convex hull"},
+        {"envelope","外包矩形","沿坐标轴取最小外接范围","area",Vector,"包络 矩形 envelope"},
+        {"boundary","面转边界","提取面要素的内外边界线","line",Vector,"polygon line 面转线"},
+        {"explode","拆分多部件","将多部件拆成独立要素","layers",Vector,"单部件 multipart"},
+        {"simplify","简化几何","减少节点并保留单个几何的拓扑","line",Vector,"simplify 抽稀",
+            "容差单位为米。相邻面的公共边界可能出现缝隙，不适合直接简化宗地权属数据。"},
+        {"repair","修复几何","检查并修正自交等无效几何","check",Vector,"makevalid 拓扑 自交",
+            "仅生成修复副本。自交可能被拆成多个部件，必要时请核对面积、边界与要素类型。"},
+        {"reproject","矢量坐标转换","转换为另一个坐标参考系","globe",Vector,"投影 CRS EPSG reproject",
+            "转换实际坐标，源文件保持不变。若缺少坐标系，请先在图层菜单中指定源坐标系。"},
+        {"convert","栅格格式转换","GeoTIFF、ENVI、IMG、PNG 等互转","swap",Raster,"转换 格式 ENVI dat hdr tif tiff img png jpg jp2 asc",
+            "默认保持原始精度。显示拉伸不会改变分析值。ENVI 的 .hdr 需与数据文件放在一起，PNG 和 JPEG 适合展示。"},
+        {"stack","多文件波段合成","把多幅单波段影像合成多波段文件","layers",Raster,"波段叠加 stack 合并 真彩 假彩 ENVI",
+            "按列表从上到下合成每个文件的第一波段。要求网格、精度与 NoData 一致。需要查看真彩色时可按红、绿、蓝排序。"},
+        {"ndvi","植被指数 NDVI","用近红外和红光计算植被指数","leaf",Raster,"NDVI 植被 指数 遥感",
+            "公式为 (近红外 − 红光) / (近红外 + 红光)。先检查产品的缩放系数和偏移量。分母接近零时输出 NoData。"},
+        {"formula","栅格计算器","组合波段、阈值判断或自定义公式","formula",Raster,"波段运算 band math 加减乘除 计算器",
+            "使用 A、B 表示所选波段。支持 + − * / ^、比较、abs、sqrt、log、exp、min、max、if，例如 if(A>100,1,0)。"},
+        {"rclip","按范围裁剪影像","用当前视野或手绘矩形裁剪","crop",Raster,"clip 栅格裁剪 范围",
+            "保留与裁剪框相交的原始像元。需要自选矩形时，先点「地图框选」，在地图上拖动鼠标。"},
+        {"mask","按面裁剪影像","沿行政区或地块边界提取像元","polygon",Bridge,"mask 掩膜 按矢量裁剪 遮罩",
+            "确保面图层坐标系正确。边界外使用 NoData 或透明通道，输出保留原始空间定位。"},
+        {"rproject","栅格投影转换","将影像转为指定坐标系","globe",Raster,"投影 坐标 reproject EPSG",
+            "重投影会生成新像元网格。分类数据用最近邻或众数，连续影像可用双线性。"},
+        {"align","对齐到参考栅格","匹配已有影像的像元、范围和投影","target",Raster,"像元对齐 配准 align",
+            "用于两个已配准栅格之间的网格匹配。输出将采用参考图层的范围、分辨率和坐标系。"},
+        {"resample","重采样","按目标像元大小调整分辨率","grid",Raster,"分辨率 resample",
+            "像元大小采用原始坐标系的单位。经纬度单位是度，需要按米设置时请先投影。"},
+        {"mosaic","影像镶嵌","把相邻影像拼成一张图","overlap",Raster,"拼接 mosaic",
+            "要求波段数量和精度一致。按列表顺序写入，重叠位置由后面影像的有效像元覆盖。"},
+        {"extract","提取波段","将指定波段另存为独立影像","layers",Raster,"单波段 拆分 extract"},
+        {"reorder","波段重排","按需要自由调整或筛选波段","swap",Raster,"真彩 假彩 波段组合 RGB"},
+        {"ndwi","水体指数 NDWI","用绿光与近红外识别水体","leaf",Raster,"水体 指数 NDWI",
+            "采用 (绿光 − 近红外) / (绿光 + 近红外)，结果受地表类型、云和阴影影响。"},
+        {"ndbi","建筑指数 NDBI","短波红外与近红外的归一化差值","grid",Raster,"NDBI 建成区 指数"},
+        {"savi","土壤调节植被指数","降低裸露土壤对植被指数的影响","leaf",Raster,"SAVI",
+            "先转换至真实反射率，调整因子 L 为 0.5。"},
+        {"scale","波段定标","应用乘数和偏移量，另存为浮点影像","formula",Raster,"scale offset 辐射定标",
+            "输出 = 原始像元 × 乘数 + 偏移量。参数请以对应产品的元数据为准。"},
+        {"reclass","重分类","按照数值区间生成类别编号","grid",Raster,"分类 重分类 reclass",
+            "从类别 1 开始，等于分界值的像元归入右侧区间。NoData 保持为空。"},
+        {"equalize","直方图均衡化","增强单波段显示对比度","stats",Raster,"增强 直方图 equalize",
+            "生成 0–255 的增强值，适合显示。定量分析请继续使用原始影像。"},
+        {"stats","像元统计与直方图","查看有效数量、均值和数值分布","stats",Raster,"统计 直方图 histogram"},
+        {"hillshade","山体阴影","从 DEM 生成地形明暗图","mountain",Raster,"dem 晕渲 hillshade"},
+        {"slope","坡度","计算地表倾斜角，单位为度","mountain",Raster,"dem slope"},
+        {"aspect","坡向","从正北起顺时针计算方位角","mountain",Raster,"dem aspect"},
+        {"TRI","地形崎岖度","分析邻域内的地形起伏","mountain",Raster,"dem tri"},
+        {"TPI","地形位置指数","计算像元与邻域平均高程之差","mountain",Raster,"dem tpi"},
+        {"roughness","粗糙度","估计局部最大高程差","mountain",Raster,"dem roughness"},
+        {"contours","提取等高线","依据等高距生成矢量线","line",Bridge,"DEM contour"},
+        {"zonal","分区统计","按地块统计栅格像元值","stats",Bridge,"zonal 面统计 平均值",
+            "按像元中心是否位于面内判断。增加有效像元数、最小、最大、均值和总和。无有效像元时仅计数为 0。"},
+        {"sample","采样点提取","把点所在位置的像元值写入属性","point",Bridge,"extract 栅格采样",
+            "输入点位于栅格外或无效值区时，结果属性为空。"},
+        {"rasterize","矢量转栅格","按参考影像网格填充几何和属性","grid",Bridge,"rasterize 栅格化",
+            "未选字段时为有要素的像元赋值 1，其余为 NoData。重叠要素的值以后写入者为准。"},
+        {"batch","批量转换","多个文件一次选好，逐个导出","swap",Workflow,"批处理 格式批量 影像 矢量"}
+    };
+    return tools;
+}
+const ToolSpec& spec(const QString& id) {
+    for (const auto& t:catalog()) if(t.id==id) return t;
+    problem("未找到工具。");
+}
+
+
+namespace {
+class Tile final : public QAbstractButton {
+    const ToolSpec& def;
+public:
+    explicit Tile(const ToolSpec& t):def(t) {
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::TabFocus);
+        setMinimumHeight(59);
+        setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+        setAccessibleName(def.name);setToolTip(def.name+"\n"+def.description);
+        setObjectName("action-"+def.id);
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        if (underMouse() || isDown() || hasFocus()) {
+            p.setPen(Qt::NoPen);p.setBrush(isDown()?QColor("#deeee9"):QColor("#f0f7f5"));
+            p.drawRoundedRect(rect().adjusted(0,1,-1,-1),7,7);
+        }
+        bool raster=def.domain==Domain::Raster, bridge=def.domain==Domain::Bridge;
+        bool special=def.domain==Domain::Workflow;
+        auto fg=raster?"#356aab":bridge?"#735ca4":special?"#b26828":"#087869";
+        auto bg=raster?"#eaf2fd":bridge?"#f2edfc":special?"#fff2df":"#e1f4ef";
+        p.setBrush(QColor(bg));p.setPen(Qt::NoPen);
+        p.drawRoundedRect(QRect(8,12,35,35),9,9);
+        mygis::icon(def.icon,fg).paint(&p,QRect(15,19,21,21));
+        QFont f=font();f.setPixelSize(13);f.setWeight(QFont::DemiBold);p.setFont(f);
+        p.setPen(QColor("#1d3943"));
+        int w=width()-77;
+        p.drawText(QRect(54,9,w,20),Qt::AlignVCenter,p.fontMetrics().elidedText(def.name,Qt::ElideRight,w));
+        f.setPixelSize(11);f.setWeight(QFont::Normal);
+        p.setPen(QColor("#627782"));p.setFont(f);
+        p.drawText(QRect(54,30,w+6,18),Qt::AlignVCenter,p.fontMetrics().elidedText(def.description,Qt::ElideRight,w+6));
+        mygis::icon("right","#8ba3ab").paint(&p,QRect(width()-21,22,15,15));
+    }
+};
+}
+
+Toolbox::Toolbox() {
+    setObjectName("panel");setMinimumWidth(244);setMaximumWidth(450);
+    auto* body=column(this,0,0);
+    auto* top=column(nullptr,14,10);
+    auto* title=row();
+    title->addWidget(text("分析工具","heading"));title->addStretch();
+    auto* close=tool("remove",{},"收起工具箱");close->setFixedSize(26,26);
+    title->addWidget(close);top->addLayout(title);
+    connect(close,&QToolButton::clicked,this,&Toolbox::closePane);
+    search=new QLineEdit;search->setPlaceholderText("查找工具，如裁剪、NDVI");search->setObjectName("search");
+    search->setClearButtonEnabled(true);search->addAction(icon("search","#66818a"),QLineEdit::LeadingPosition);
+    top->addWidget(search);
+    auto* segments=row(nullptr,0,4);
+    filters=new QButtonGroup(this);
+    int idx=0;
+    for(auto name:{"常用","矢量","栅格","全部"}) {
+        auto* b=button(name,{},"segment");b->setCheckable(true);
+        filters->addButton(b,idx++);segments->addWidget(b,1);
+    }
+    filters->button(0)->setChecked(true);
+    top->addLayout(segments);body->addLayout(top);body->addWidget(divider());
+    auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* content=panel();cards=column(content,8,1);
+    scroll->setWidget(content);body->addWidget(scroll,1);
+    connect(filters,&QButtonGroup::idClicked,this,[this,scroll]{
+        search->clear();rebuild();scroll->verticalScrollBar()->setValue(0);
+    });
+    connect(search,&QLineEdit::textChanged,this,&Toolbox::rebuild);
+    connect(search,&QLineEdit::returnPressed,this,[this] {
+        for(int i=0;i<cards->count();++i)
+            if (auto* b=qobject_cast<QAbstractButton*>(cards->itemAt(i)->widget())) {b->click();break;}
+    });
+    rebuild();
+}
+void Toolbox::rebuild() {
+    while(auto* item=cards->takeAt(0)) {
+        if(item->widget()) {item->widget()->hide();item->widget()->deleteLater();}
+        delete item;
+    }
+    int group=filters->checkedId();
+    auto q=search->text().trimmed();
+    auto header=[&](QString t){
+        auto* label=text(t,"group");label->setContentsMargins(8,7,0,6);cards->addWidget(label);
+    };
+    int count=0;
+    auto entry=[&](const ToolSpec& t) {
+        auto* b=new Tile(t);++count;
+        connect(b,&QAbstractButton::clicked,this,[this,id=t.id]{emit open(id);});cards->addWidget(b);
+    };
+    if(q.isEmpty() && group==0) {
+        header("常用分析");
+        for(auto id:{"farther","buffer","clip","geometry"}) entry(spec(id));
+        header("遥感与转换");
+        for(auto id:{"convert","stack","rclip","ndvi","formula","batch"}) entry(spec(id));
+    } else {
+        if (!q.isEmpty()) header("全部工具的搜索结果");
+        int section=-1;
+        for(const auto& t:catalog()) {
+            if (!q.isEmpty()) {
+                if (!(t.name+t.description+t.keywords+t.id).contains(q,Qt::CaseInsensitive))continue;
+            } else {
+                if (group==1 && t.domain==Domain::Raster) continue;
+                if (group==2 && t.domain==Domain::Vector) continue;
+                if (int(t.domain)!=section) {
+                    section=int(t.domain);
+                    if (section==0) header("矢量分析");
+                    if (section==1) header("遥感与地形");
+                    if (section==2) header("矢量和栅格联用");
+                    if (section==3) header("工作流程");
+                }
+            }
+            entry(t);
+        }
+    }
+    if (!count) cards->addWidget(text("没有匹配的工具。试试「投影」「距离」或「波段」。","muted",true));
+    cards->addStretch();
+}
+void Toolbox::focusSearch() {search->setFocus();search->selectAll();}
+void Toolbox::showGroup(int index) {filters->button(index)->click();}
+} // namespace mygis

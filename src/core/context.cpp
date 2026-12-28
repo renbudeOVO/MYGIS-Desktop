@@ -53,4 +53,3 @@ void initializeGis(const QString& runtimeDir) {
     GDALAllRegister();
 }
 }
-

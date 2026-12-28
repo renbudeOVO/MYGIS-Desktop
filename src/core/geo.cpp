@@ -168,4 +168,3 @@ double metersPerUnit(const QString& crs, QPointF origin) {
     return std::isfinite(len) ? len/step : 0;
 }
 } // namespace mygis
-

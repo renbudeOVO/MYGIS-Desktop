@@ -1,0 +1,72 @@
+#pragma once
+#include "core/context.h"
+#include "map/renderer.h"
+#include <QWidget>
+#include <QTimer>
+#include <QFutureWatcher>
+#include <QPolygonF>
+
+namespace mygis {
+enum class Mode { Explore,Pan,Select,Distance,Area,Point,Line,Polygon,Clip,Vertex };
+Geometry pathGeometry(const QPolygonF& shape,Mode mode);
+QString instruction(Mode mode);
+class Canvas : public QWidget {
+    Q_OBJECT
+    Project& project;
+    Frame frame;
+    QFutureWatcher<Frame> worker;
+    TaskPtr cancel;
+    QTimer debounce;
+    quint64 wanted=0,started=0;
+    Mode mode=Mode::Explore;
+    QPointF anchor,mouse;
+    QRectF startView;
+    QPolygonF shape;
+    bool panning=false,dragging=false,space=false,finished=false;
+    QWidget* nav;
+    QWidget* compass;
+    QString measurement;
+    QPointF world(QPointF pos) const;
+    void beginDraw();
+    void track();
+    void acceptSketch();
+    void setCursorForMode();
+    void hit(QPointF screen,Qt::KeyboardModifiers keys);
+public:
+    explicit Canvas(Project& p,QWidget* parent=nullptr);
+    ~Canvas() override;
+    void redraw(bool immediate=false);
+    void reset();
+    void fit(const QRectF& extent,double padding=.08);
+    void zoom(double factor);
+    void setMode(Mode tool);
+    Mode currentMode() const {return mode;}
+    bool idle() const {return !worker.isRunning() && !debounce.isActive() && wanted==started;}
+    const Frame& currentFrame() const {return frame;}
+    QRectF view() const;
+    void clearSketch();
+signals:
+    void positionChanged(QPointF pos);
+    void scaleChanged(double metersPerPixel);
+    void extentChanged();
+    void selection(QUuid layer,QVector<int> rows,bool toggle,bool inspect);
+    void sample(QUuid layer,QPointF location);
+    void sketch(Geometry geometry);
+    void clipRect(QRectF extent);
+    void vertexMove(QPointF from,QPointF to,double radius);
+    void message(QString text);
+    void drawError(QString text);
+    void escape();
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void mouseReleaseEvent(QMouseEvent*) override;
+    void mouseDoubleClickEvent(QMouseEvent*) override;
+    void wheelEvent(QWheelEvent*) override;
+    void keyPressEvent(QKeyEvent*) override;
+    void keyReleaseEvent(QKeyEvent*) override;
+    void focusOutEvent(QFocusEvent*) override;
+};
+}

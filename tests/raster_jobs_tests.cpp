@@ -116,4 +116,3 @@ void run() {
     CHECK(!QFileInfo::exists(j.output));
 }
 GIS_TESTS(run)
-

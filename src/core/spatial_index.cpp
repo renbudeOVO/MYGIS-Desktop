@@ -86,4 +86,3 @@ std::pair<int,double> SpatialIndex::nearest(const Geometry& geom, const VectorDa
     return {best,d};
 }
 }
-

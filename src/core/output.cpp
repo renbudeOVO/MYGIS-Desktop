@@ -39,4 +39,3 @@ QStringList NewDataset::commit() {
     return output;
 }
 }
-

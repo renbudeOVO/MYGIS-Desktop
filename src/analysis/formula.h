@@ -23,4 +23,3 @@ private:
     [[noreturn]] void error(const QString& text) const;
 };
 }
-

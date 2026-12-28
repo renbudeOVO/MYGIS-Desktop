@@ -1,0 +1,216 @@
+#include "check.h"
+#include "core/demo.h"
+#include "core/edit.h"
+#include "core/project.h"
+#include "ui/window.h"
+#include "ui/layers.h"
+#include "ui/attributes.h"
+#include "ui/tool_dialog.h"
+#include "ui/catalog.h"
+#include "ui/dialogs.h"
+#include "ui/widgets.h"
+#include <QApplication>
+#include <QMessageBox>
+#include <QDialog>
+#include <QLineEdit>
+#include <QTableView>
+#include <QAbstractButton>
+#include <QListWidget>
+#include <QPushButton>
+#include <QShortcut>
+#include <QCheckBox>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTimer>
+#include <QElapsedTimer>
+#include <QtTest/QTest>
+
+using namespace mygis;
+using namespace fixture;
+namespace {
+QString captureFolder;
+QString failure;
+class Monitor:public QObject {
+public:
+    bool eventFilter(QObject* receiver,QEvent* e) override {
+        if(e->type()==QEvent::Polish && receiver->isWidgetType()) {
+            auto* w=static_cast<QWidget*>(receiver);
+            if(w->isWindow())w->setAttribute(Qt::WA_DontShowOnScreen);
+        }
+        return false;
+    }
+};
+template<class W>
+W* need(W* w){CHECK(w);return w;}
+void wait(Canvas* map) {
+    CHECK(QTest::qWaitFor([&]{return map->idle();},12000));
+    QTest::qWait(18);
+    CHECK(map->currentFrame().errors.isEmpty());
+}
+void capture(QWidget* widget,QString name) {
+    if(captureFolder.isEmpty())return;
+    CHECK(widget->grab().save(captureFolder+"/"+name+".png"));
+}
+QAbstractButton* byText(QWidget* parent,const QString& label) {
+    for(auto* b:parent->findChildren<QAbstractButton*>())if(b->text()==label)return b;
+    return nullptr;
+}
+void click(QWidget* parent,const QString& label) {
+    need(byText(parent,label))->click();
+}
+void plan(QString state,QString button={},int ms=100) {
+    QTimer::singleShot(ms,qApp,[state,button] {
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog) {failure="missing dialog: "+state;return;}
+        try {
+            capture(dialog,state);
+            if(button.isEmpty())dialog->reject();else click(dialog,button);
+        }catch(const std::exception& e){failure=QString::fromUtf8(e.what());dialog->reject();}
+    });
+}
+const Layer& selectedLayer(const MainWindow& window) {return requireLayer(window.state(),window.state().active);}
+void checkMainWindow(MainWindow& win,const QString& file) {
+    win.resize(1440,900);win.show();win.start({file},false);
+    auto* map=win.map();wait(map);capture(&win,"window");
+    CHECK(!map->currentFrame().image.isNull());
+    auto* layerList=need(win.findChild<LayersPane*>());
+    auto* tools=need(win.findChild<Toolbox*>());
+    int layerCount=int(win.state().layers.size());CHECK(layerCount>=10);
+    win.resize(1040,680);wait(map);capture(&win,"small");
+    CHECK(win.width()<=1040);CHECK(map->width()>=300);
+    win.resize(1366,768);wait(map);capture(&win,"laptop");
+    auto world=vertices(selectedLayer(win).data.features.first().geom).first();
+    auto location=toScreen(map->view(),map->size()).map(world).toPoint();
+    CHECK(map->rect().contains(location));
+    QTest::mouseClick(map,Qt::LeftButton,{},location);
+    wait(map);capture(&win,"identify");CHECK(selectedLayer(win).selected==QSet<int>{0});
+    QTest::keyClick(map,Qt::Key_Escape);layerList->command("clear");
+    click(&win,"框选");CHECK(map->currentMode()==Mode::Select);
+    QTest::mousePress(map,Qt::LeftButton,{},location-QPoint(16,15));
+    QTest::mouseRelease(map,Qt::LeftButton,{},location+QPoint(16,15));
+    CHECK(selectedLayer(win).selected.contains(0));
+    click(&win,"识别");layerList->command("clear");
+    auto& before=selectedLayer(win);
+    const int n=int(before.data.features.size());
+    click(&win,"属性表");QTest::qWait(75);
+    auto* table=need(win.findChild<QTableView*>("attributes"));
+    CHECK(table->isVisible()&&table->model()->rowCount()==n);
+    auto* filter=need(win.findChild<QLineEdit*>("attributeFilter"));
+    auto* field=need(win.findChild<QComboBox*>("attributeField"));
+    auto* op=need(win.findChild<QComboBox*>("attributeOperator"));
+    int type=field->findText("日客流");CHECK(type>0);
+    field->setCurrentIndex(type);op->setCurrentIndex(4);filter->setText("1700");
+    auto* model=table->model();table->sortByColumn(type,Qt::DescendingOrder);
+    CHECK(model->rowCount()>0 && model->rowCount()<n);
+    double prev=1e20;
+    for(int i=0;i<model->rowCount();++i) {
+        auto v=model->index(i,type).data(Qt::UserRole).toDouble();
+        CHECK(v>1700 && v<=prev);prev=v;
+    }
+    click(&win,"选择结果");wait(map);
+    CHECK(selectedLayer(win).selected.size()==model->rowCount());
+    capture(&win,"attributes");
+    const int originalRow=model->index(0,0).data().toInt()-1;
+    const auto fid=selectedLayer(win).data.features.at(originalRow).fid;
+    const auto name=selectedLayer(win).data.features.at(originalRow).values.first().toString();
+    table->selectRow(0);
+    CHECK(selectedLayer(win).selected==QSet<int>{originalRow});
+    plan("delete-confirm","删除");
+    layerList->command("delete");
+    CHECK(selectedLayer(win).data.features.size()==n-1);
+    CHECK(failure.isEmpty());
+    layerList->command("undo");QTest::qWait(35);
+    CHECK(selectedLayer(win).data.features.size()==n);
+    auto idx=model->index(0,1);
+    CHECK(idx.data().toString()==name);
+    CHECK(model->setData(idx,"已编辑站点"));QTest::qWait(55);
+    CHECK(selectedLayer(win).data.features.at(originalRow).fid==fid);
+    CHECK(selectedLayer(win).data.features.at(originalRow).values.first().toString()=="已编辑站点");
+    for(int i=0;i<n;++i)if(i!=originalRow)CHECK(selectedLayer(win).data.features.at(i).values.first().toString()!="已编辑站点");
+    layerList->command("undo");QTest::qWait(45);
+    CHECK(selectedLayer(win).data.features.at(originalRow).values.first().toString()==name);
+    layerList->command("clear");click(&win,"属性表");wait(map);
+    auto activeId=selectedLayer(win).id;
+    auto savedLayers=win.state().layers.size();
+    plan("tool-farther","运行并添加");
+    tools->open("farther");wait(map);
+    CHECK(failure.isEmpty() && win.state().layers.size()==savedLayers+1);
+    CHECK(!selectedLayer(win).raster&&!selectedLayer(win).data.features.isEmpty());
+    CHECK(win.state().history.size()==1);
+    capture(&win,"result");
+    layerList->command("undo");CHECK(win.state().active==activeId);
+    layerList->command("redo");CHECK(win.state().layers.size()==savedLayers+1);
+    layerList->command("undo");
+    plan("tool-ndvi","运行并添加");
+    tools->open("ndvi");wait(map);
+    CHECK(failure.isEmpty() && selectedLayer(win).raster);
+    CHECK(selectedLayer(win).image.bands==1&&selectedLayer(win).image.type=="Float32");
+    capture(&win,"result-ndvi");
+    plan("stats",{},450);layerList->command("table");
+    plan("style-raster",{},500);layerList->command("style");
+    plan("info");layerList->command("info");
+    layerList->command("undo");wait(map);
+    auto blocks=std::find_if(win.state().layers.cbegin(),win.state().layers.cend(),[](const Layer& layer){return layer.name=="城市地块";});
+    CHECK(blocks!=win.state().layers.cend());layerList->activate(blocks->id);
+    plan("style-vector",{},450);layerList->command("style");
+    plan("help");layerList->command("help");
+    plan("print",{},680);layerList->command("layout");
+    plan("batch");layerList->command("batch");
+    plan("history");layerList->command("history");
+    plan("convert");tools->open("convert");
+    CHECK(failure.isEmpty());
+    layerList->activate(activeId);
+    win.resize(1440,900);wait(map);
+    layerList->command("append");CHECK(map->currentMode()==Mode::Point);
+    QTest::mouseClick(map,Qt::LeftButton,{},map->rect().center());wait(map);
+    CHECK(selectedLayer(win).data.features.size()==n+1);
+    layerList->command("vertex");CHECK(map->currentMode()==Mode::Vertex);
+    auto from=map->rect().center(),to=from+QPoint(46,12);
+    QTest::mousePress(map,Qt::LeftButton,{},from);
+    QTest::mouseRelease(map,Qt::LeftButton,{},to);wait(map);
+    auto moved=vertices(selectedLayer(win).data.features.last().geom).first();
+    CHECK((toScreen(map->view(),map->size()).map(moved)-QPointF(to)).manhattanLength()<.1);
+    QTest::keyClick(map,Qt::Key_Escape);
+    layerList->command("undo");layerList->command("undo");
+    CHECK(selectedLayer(win).data.features.size()==n);
+    click(&win,"测距");QTest::mouseClick(map,Qt::LeftButton,{},from);QTest::mouseClick(map,Qt::LeftButton,{},to);
+    QTest::keyClick(map,Qt::Key_Return);capture(&win,"ruler");QTest::keyClick(map,Qt::Key_Escape);
+    layerList->command("new");wait(map);CHECK(win.state().layers.isEmpty());capture(&win,"empty");
+    win.close();
+}
+void run(QApplication& app) {
+    QTemporaryDir temp;CHECK(temp.isValid());
+    QStandardPaths::setTestModeEnabled(true);QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temp.path());QSettings().setValue("results",temp.path());
+    Monitor monitor;app.installEventFilter(&monitor);
+    QTimer watchdog;
+    QObject::connect(&watchdog,&QTimer::timeout,qApp,[] {
+        if(auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            static QPointer<QDialog> prior;static int times=0;
+            if(dialog!=prior){prior=dialog;times=0;}
+            if(++times>32) {
+                failure="unexpected dialog "+dialog->windowTitle();
+                if(auto* msg=qobject_cast<QMessageBox*>(dialog))failure+=" "+msg->text();
+                dialog->reject();
+            }
+        }
+    });watchdog.start(150);
+    auto project=sampleProject(temp.path());auto filename=temp.filePath("青屿湾 · 练习地图.mygis");
+    saveProject(project,filename);
+    MainWindow window;checkMainWindow(window,filename);
+    for(auto& item:catalog()) {
+        if(item.id=="stats"||item.id=="batch")continue;
+        ToolDialog dialog(&window,project,item.id);
+        CHECK(!dialog.windowTitle().isEmpty()&&byText(&dialog,"运行并添加"));
+    }
+    fprintf(stdout,"Verified %lld tool entries, canvas, table, editing, undo, dialogs and operations\n",qint64(catalog().size()));
+}
+}
+int main(int argc,char** argv) {
+    QApplication app(argc,argv);
+    app.setApplicationName("MYGIS-UI-Test");app.setOrganizationName("MYGIS-Tests");app.setApplicationVersion("2.0.0");
+    captureFolder=app.arguments().value(1);if(!captureFolder.isEmpty())QDir().mkpath(captureFolder);
+    initializeGis();theme();
+    try{run(app);puts("OK");return 0;}
+    catch(const std::exception& e){fprintf(stderr,"%s\n%s\n",e.what(),failure.toUtf8().constData());return 1;}
+}

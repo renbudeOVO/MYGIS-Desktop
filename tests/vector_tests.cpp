@@ -103,4 +103,3 @@ void wuhan() {
 }
 void run(){synthetic();wuhan();}
 GIS_TESTS(run)
-

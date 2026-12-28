@@ -65,4 +65,3 @@ void course() {
 }
 void run(){synthetic();course();}
 GIS_TESTS(run)
-

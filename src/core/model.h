@@ -95,4 +95,3 @@ struct Project {
     QUuid active;
 };
 }
-

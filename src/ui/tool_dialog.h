@@ -1,0 +1,46 @@
+#pragma once
+#include "analysis/operation.h"
+#include <QDialog>
+class QComboBox;
+class QCheckBox;
+class QLineEdit;
+class QDoubleSpinBox;
+class QLabel;
+class QFormLayout;
+class QListWidget;
+class QVBoxLayout;
+namespace mygis {
+QString outputFolder();
+QComboBox* spatialReferences(const Project& project,QString preferred="4326");
+QString targetReference(const QComboBox* box);
+class ToolDialog final : public QDialog {
+    const Project& project;
+    QString id;
+    QRectF clip;
+    QVBoxLayout* content=nullptr;
+    QFormLayout* form=nullptr;
+    QComboBox *a=nullptr,*b=nullptr,*bandA=nullptr,*bandB=nullptr,*field=nullptr,*crs=nullptr;
+    QComboBox *format=nullptr,*type=nullptr,*resampling=nullptr,*storage=nullptr;
+    QLineEdit *output=nullptr,*expression=nullptr,*name=nullptr;
+    QDoubleSpinBox *value=nullptr,*factor=nullptr,*offset=nullptr,*noData=nullptr;
+    QCheckBox *onlyA=nullptr,*onlyB=nullptr,*repair=nullptr,*byte=nullptr,*pyramids=nullptr,*setNoData=nullptr;
+    QListWidget* sources=nullptr;
+    QLabel *info=nullptr,*warning=nullptr;
+    QString extension;
+    QString baseName;
+    void group(const QString& title);
+    QComboBox* layerBox(bool raster,bool second);
+    void createInputs();
+    void createOptions();
+    void createOutput();
+    void updateInputs();
+    void updateOutput();
+    void previewStack();
+    void apply();
+public:
+    Operation request;
+    bool drawClip=false;
+    ToolDialog(QWidget* parent,const Project& p,QString tool,QRectF extent={});
+};
+void batchConvert(QWidget* parent);
+}

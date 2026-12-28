@@ -28,4 +28,3 @@ QRectF layerExtent(const Layer& layer, const QString& mapCrs);
 VectorData subset(const VectorData& data, const QSet<int>& selected);
 double metersPerUnit(const QString& crs, QPointF origin);
 }
-

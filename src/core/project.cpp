@@ -1,0 +1,317 @@
+#include "core/project.h"
+#include "core/geo.h"
+#include "core/context.h"
+#include "core/vector_io.h"
+#include "analysis/raster.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QRegularExpression>
+#include <QLocale>
+#include <cpl_string.h>
+#include <algorithm>
+#include <cmath>
+
+namespace mygis {
+namespace {
+QString unpack(const QByteArray& input) {
+    if(input.isValidUtf8()) return QString::fromUtf8(input);
+    char* utf8=CPLRecode(input.constData(),"GB18030","UTF-8");
+    if (!utf8) problem("无法读取 TXT 工程编码。");
+    QString result=QString::fromUtf8(utf8);CPLFree(utf8);return result;
+}
+QString canonicalCrs(const QString& source) {
+    return source.isEmpty()?QString{}:asWkt(parseCrs(source));
+}
+QString checkedPath(const QString& source,const QDir& base,const PathMap& replacements) {
+    if (source.isEmpty()) problem("工程图层没有数据路径。");
+    auto absolute=QDir::cleanPath(base.absoluteFilePath(QDir::fromNativeSeparators(source)));
+    auto path=replacements.value(absolute,absolute);
+    if (path.startsWith("//") && !replacements.contains(absolute))
+        problem("此工程引用网络共享文件，请先复制到本机再打开。");
+    if (!QFileInfo(path).exists()) throw MissingSource(absolute);
+    return path;
+}
+QJsonObject embedded(const VectorData& data) {
+    QJsonArray fields,features;
+    for(const auto& f:data.fields)
+        fields.append(QJsonArray{f.name,int(f.type),f.width,f.precision,int(f.subtype)});
+    for (const auto& f:data.features) {
+        progress();
+        QString wkb;
+        if (f.geom) {
+            QByteArray raw(qsizetype(f.geom->WkbSize()),Qt::Uninitialized);
+            if (f.geom->exportToWkb(wkbNDR,reinterpret_cast<unsigned char*>(raw.data()),wkbVariantIso)!=OGRERR_NONE)
+                problem("工程无法保存此几何。");
+            wkb=QString::fromLatin1(raw.toBase64());
+        }
+        if(f.values.size()!=data.fields.size()) problem("工程属性结构不完整。");
+        QJsonArray attributes;
+        for(int i=0;i<f.values.size();++i) {
+            const auto& v=f.values.at(i);
+            const auto type=data.fields.at(i).type;
+            if (!v.isValid() || v.isNull()) attributes.append(QJsonValue::Null);
+            else if(type==OFTInteger64) attributes.append(QString::number(v.toLongLong()));
+            else if(type==OFTBinary) attributes.append(QString::fromLatin1(v.toByteArray().toBase64()));
+            else if(type==OFTReal && !std::isfinite(v.toDouble())) attributes.append(v.toString());
+            else attributes.append(QJsonValue::fromVariant(v));
+        }
+        features.append(QJsonArray{QString::number(f.fid),wkb,attributes});
+    }
+    return {{"fields",fields},{"features",features},{"geometryType",int(data.geometryType)},
+            {"warnings",QJsonArray::fromStringList(data.warnings)}};
+}
+VectorData restored(const QJsonObject& saved) {
+    if (!saved.value("features").isArray() || !saved.value("fields").isArray())
+        problem("内嵌图层不完整。");
+    VectorData data;
+    data.geometryType=OGRwkbGeometryType(saved["geometryType"].toInt());
+    data.warnings=saved["warnings"].toVariant().toStringList();
+    for(auto v:saved["fields"].toArray()) {
+        auto a=v.toArray();
+        if (a.size()!=5 || a[1].toInt(-1)<0 || a[1].toInt()>OFTMaxType ||
+            a[4].toInt()<0 || a[4].toInt()>OFSTMaxSubType)
+            problem("工程内嵌字段格式无效。");
+        data.fields.append(Field{a[0].toString(),OGRFieldType(a[1].toInt()),a[2].toInt(),a[3].toInt(),
+                                OGRFieldSubType(a[4].toInt())});
+    }
+    for(auto v:saved["features"].toArray()) {
+        progress();
+        auto a=v.toArray();
+        if (a.size()!=3 || a[2].toArray().size()!=data.fields.size()) problem("内嵌要素与字段定义不一致。");
+        Feature f;
+        f.fid=a[0].toString().toLongLong();
+        auto encoded=a[1].toString().toLatin1();
+        if (!encoded.isEmpty()) {
+            const auto bytes=QByteArray::fromBase64(encoded,QByteArray::AbortOnBase64DecodingErrors);
+            OGRGeometry* g=nullptr;
+            if(bytes.size()<5 || OGRGeometryFactory::createFromWkb(bytes.constData(),nullptr,&g,size_t(bytes.size()),wkbVariantIso)!=OGRERR_NONE)
+                problem("内嵌几何数据损坏，请从上一份工程恢复。");
+            f.geom=owned(g);
+            if (present(f.geom)) boundsOf(f.geom);
+        }
+        for(auto cell:a[2].toArray()) {
+            const auto type=data.fields.at(f.values.size()).type;
+            QVariant value;
+            if(!cell.isNull()) {
+                if (type==OFTInteger64) value=cell.toString().toLongLong();
+                else if (type==OFTInteger) value=cell.toInt();
+                else if (type==OFTReal) value=cell.toVariant().toDouble();
+                else if (type==OFTBinary) value=QByteArray::fromBase64(cell.toString().toLatin1());
+                else value=cell.toVariant();
+            }
+            f.values.append(value);
+        }
+        data.features.append(std::move(f));
+    }
+    return data;
+}
+Project readLegacy(const QByteArray& bytes,const QDir& base,const PathMap& replacements) {
+    QRegularExpression record(R"(^(.+?),\s*(-?\d+)(?:,\s*(\d+),\s*(\d+),\s*(\d+))?$)");
+    QVector<QPair<int,Layer>> rows;
+    for(auto line:unpack(bytes).split('\n',Qt::SkipEmptyParts)) {
+        line=line.trimmed();
+        if(line.isEmpty()) continue;
+        auto match=record.match(line);
+        if(!match.hasMatch()) problem("无法识别为 MYGIS 1.0 工程。每行应为路径、顺序和可选的 RGB 颜色。");
+        auto path=checkedPath(match.captured(1),base,replacements);
+        auto layer=openLayer(path,!isVectorFile(path));
+        if(!match.captured(3).isEmpty()) layer.symbol.color=QColor(match.captured(3).toInt(),match.captured(4).toInt(),match.captured(5).toInt());
+        rows.append({match.captured(2).toInt(),layer});
+    }
+    if (rows.isEmpty()) problem("旧工程没有图层。");
+    std::stable_sort(rows.begin(),rows.end(),[](const auto& a,const auto& b) {return a.first>b.first;});
+    Project p;
+    p.crs=rows.first().second.crs();
+    for(auto& entry:rows) {
+        checkCompatible(p,entry.second);
+        p.layers.append(entry.second);
+    }
+    p.active=p.layers.first().id;
+    return p;
+}
+}
+
+QStringList rasterExtensions() {
+    return {"tif","tiff","img","dat","hdr","bil","bsq","bip","dem","asc","vrt","png","jpg","jpeg",
+            "jp2","nc","hdf","h5","hdf5","grd","bt","webp"};
+}
+QStringList vectorExtensions() {
+    return {"shp","gpkg","geojson","json","csv","tsv","wkt","gml","kml","kmz","fgb",
+            "gpx","dxf","tab","mif","gdb","sqlite","geojsonl","geojsons"};
+}
+bool isVectorFile(const QString& path) {
+    return vectorExtensions().contains(QFileInfo(path).suffix().toLower()) || path.endsWith(".txt",Qt::CaseInsensitive);
+}
+
+Layer openLayer(const QString& path,bool raster,const QString& sublayer,const QString& encoding,const QString& assignCrs) {
+    Layer layer;
+    layer.name=QFileInfo(path).completeBaseName();
+    layer.source=QFileInfo(path).absoluteFilePath();
+    layer.raster=raster;
+    layer.sublayer=sublayer;
+    if (raster) {
+        QString actual=resolveRasterPath(layer.source);
+        if (!sublayer.isEmpty()) {
+            const auto names=subdatasets(actual);
+            bool ok=false;
+            int idx=sublayer.toInt(&ok);
+            if(!ok || idx<0 || idx>=names.size()) problem("未找到指定子数据集。");
+            actual=names.at(idx);
+            layer.name+=" · "+actual.section(':',-1);
+        }
+        layer.image=readRaster(actual);
+        if (!assignCrs.isEmpty()) layer.image.crs=canonicalCrs(assignCrs);
+        if (layer.image.bands<3) layer.rasterStyle.green=layer.rasterStyle.blue=1;
+    } else {
+        layer.encoding=encoding.isEmpty()?detectEncoding(path):encoding;
+        layer.data=readVector(layer.source,{sublayer,layer.encoding,assignCrs,{},{}});
+        if (!sublayer.isEmpty()) layer.name=sublayer;
+    }
+    return layer;
+}
+
+void checkCompatible(const Project& p,const Layer& l) {
+    if (p.layers.isEmpty() && p.crs.isEmpty()) return;
+    if (p.crs.isEmpty()!=l.crs().isEmpty())
+        problem("当前地图与新图层中有一方未定义坐标系，无法保证叠加位置。请先指定真实坐标系，或新建空白工程单独查看。");
+    if (!l.crs().isEmpty()) layerExtent(l,p.crs);
+}
+
+QString layerSummary(const Layer& layer) {
+    if (layer.raster) return QString("%1 × %2 · %3 波段 · %4").arg(layer.image.width).arg(layer.image.height)
+        .arg(layer.image.bands).arg(layer.image.type);
+    const auto t=wkbFlatten(layer.data.geometryType);
+    QString type="混合";
+    if(t==wkbPoint||t==wkbMultiPoint) type="点";
+    else if(t==wkbLineString||t==wkbMultiLineString) type="线";
+    else if(t==wkbPolygon||t==wkbMultiPolygon) type="面";
+    return type+" · "+QLocale(QLocale::Chinese).toString(layer.data.features.size())+" 个要素";
+}
+
+
+QJsonObject styleJson(const Layer& l) {
+    const auto& s=l.symbol;
+    const auto& r=l.rasterStyle;
+    QJsonArray breaks,colors;
+    for(auto x:s.breaks) breaks.append(x);
+    for(const auto& c:s.palette) colors.append(c.name(QColor::HexArgb));
+    return {{"opacity",l.opacity},{"color",s.color.name(QColor::HexArgb)},{"outline",s.outline},
+        {"pointSize",s.pointSize},{"fill",s.fill},{"label",s.labelField},{"classify",s.classifyField},
+        {"scheme",s.scheme},{"breaks",breaks},{"categories",QJsonArray::fromStringList(s.categories)},
+        {"palette",colors},{"red",r.red},{"green",r.green},{"blue",r.blue},{"mode",r.mode},
+        {"stretch",r.stretch},{"min",r.minimum},{"max",r.maximum},{"gamma",r.gamma},{"smooth",r.smooth}};
+}
+
+void applyStyle(Layer& l,const QJsonObject& o) {
+    auto& s=l.symbol;auto& r=l.rasterStyle;
+    l.opacity=std::clamp(o["opacity"].toDouble(1),0.,1.);
+    QColor c(o["color"].toString());
+    if (c.isValid()) s.color=c;
+    s.outline=std::clamp(o["outline"].toDouble(1.35),0.,24.);
+    s.pointSize=std::clamp(o["pointSize"].toDouble(4.5),0.5,64.);
+    s.fill=std::clamp(o["fill"].toDouble(0.42),0.,1.);
+    auto field=[&](const QString& key) {
+        int index=o[key].toInt(-1);
+        return index>=0 && index<l.data.fields.size()?index:-1;
+    };
+    s.labelField=field("label");s.classifyField=field("classify");
+    s.scheme=o["scheme"].toString();
+    s.breaks.clear();s.palette.clear();
+    for (auto x:o["breaks"].toArray()) s.breaks << x.toDouble();
+    s.categories=o["categories"].toVariant().toStringList();
+    for (auto x:o["palette"].toArray()) s.palette << QColor(x.toString());
+    auto band=[&](const char* key,int fallback) {return std::clamp(o[key].toInt(fallback),1,std::max(1,l.image.bands));};
+    r.red=band("red",1);r.green=band("green",2);r.blue=band("blue",3);
+    r.mode=o["mode"].toString("auto");r.stretch=o["stretch"].toString("auto");
+    r.minimum=o["min"].toDouble(0);r.maximum=o["max"].toDouble(255);
+    r.gamma=std::clamp(o["gamma"].toDouble(1.),0.05,12.);r.smooth=o["smooth"].toBool();
+}
+
+void saveProject(const Project& project,const QString& filename) {
+    QFileInfo file(filename);
+    if (file.suffix().toLower()!="mygis") problem("新版工程请保存为 .mygis 文件。");
+    QJsonArray layers;
+    for (const auto& l:project.layers) {
+        progress();
+        auto rel=l.source.isEmpty()?QString():file.absoluteDir().relativeFilePath(l.source);
+        if (!l.raster && !l.embedded && rel.isEmpty()) problem("图层没有可引用的文件，请先将结果嵌入工程。");
+        QJsonObject entry{{"id",l.id.toString(QUuid::WithoutBraces)},{"name",l.name},{"path",rel},
+            {"sublayer",l.sublayer},{"encoding",l.encoding},{"raster",l.raster},{"visible",l.visible},
+            {"crs",l.crs()},{"style",styleJson(l)}};
+        if(l.embedded && !l.raster) entry["snapshot"]=embedded(l.data);
+        layers.append(entry);
+    }
+    auto r=project.view;
+    QJsonObject json{{"application","MYGIS"},{"version",2},{"crs",project.crs},
+        {"view",QJsonArray{r.x(),r.y(),r.width(),r.height()}},{"layers",layers},
+        {"description",project.description},{"history",QJsonArray::fromStringList(project.history)},
+        {"active",project.active.toString(QUuid::WithoutBraces)}};
+    QSaveFile target(filename);
+    auto bytes=QJsonDocument(json).toJson(QJsonDocument::Compact);
+    if (bytes.size()>1024LL*1024*1024) problem("工程将超过 1 GiB，请将大型结果单独导出后引用。");
+    if (!target.open(QIODevice::WriteOnly) || target.write(bytes)!=bytes.size())
+        problem("工程写入失败，原文件保持不变。\n"+target.errorString());
+    progress();
+    if (!target.commit()) problem("无法提交工程，请检查磁盘空间和权限。\n"+target.errorString());
+}
+
+Project readProject(const QString& filename,const PathMap& replacements) {
+    QFile file(filename);
+    if (!file.open(QIODevice::ReadOnly)) problem("无法打开工程。\n"+file.errorString());
+    const QDir base=QFileInfo(filename).absoluteDir();
+    if(file.size()>1024LL*1024*1024) problem("工程超出 1 GiB，请将大图层单独导出后引用。");
+    auto bytes=file.readAll();
+    if (filename.endsWith(".txt",Qt::CaseInsensitive)) return readLegacy(bytes,base,replacements);
+    QJsonParseError error;
+    const auto doc=QJsonDocument::fromJson(bytes,&error);
+    auto json=doc.object();
+    if (error.error!=QJsonParseError::NoError || json["application"]!="MYGIS" || !json["layers"].isArray())
+        problem("工程格式损坏或不是 MYGIS 工程。");
+    if (json["version"].toInt()!=2) problem("该工程版本无法识别。");
+    Project p;
+    p.crs=canonicalCrs(json["crs"].toString());
+    auto view=json["view"].toArray();
+    if(view.size()==4) p.view={view[0].toDouble(),view[1].toDouble(),view[2].toDouble(),view[3].toDouble()};
+    p.description=json["description"].toString();
+    p.history=json["history"].toVariant().toStringList();
+    p.active=QUuid(json["active"].toString());
+    QSet<QUuid> ids;
+    for(const auto value:json["layers"].toArray()) {
+        const auto entry=value.toObject();
+        const auto path=entry["path"].toString();
+        const auto crs=entry["crs"].toString();
+        const auto name=entry["name"].toString();
+        progress(-1,"加载 "+name);
+        Layer l;
+        if (entry.contains("snapshot") && !entry["raster"].toBool()) {
+            l.data=restored(entry["snapshot"].toObject());
+            l.embedded=true;
+            l.data.crs=canonicalCrs(crs);
+            if(!path.isEmpty()) l.source=QDir::cleanPath(base.absoluteFilePath(path));
+        } else {
+            auto absolute=checkedPath(path,base,replacements);
+            l=openLayer(absolute,entry["raster"].toBool(),entry["sublayer"].toString(),entry["encoding"].toString());
+            if (l.crs().isEmpty() && !crs.isEmpty()) {
+                if (l.raster) l.image.crs=canonicalCrs(crs);else l.data.crs=canonicalCrs(crs);
+            } else if(!crs.isEmpty() && !sameCrs(l.crs(),crs)) {
+                problem("图层「"+name+"」的坐标系已改变，请确认是否为同一数据源。");
+            }
+        }
+        l.id=QUuid(entry["id"].toString());
+        if (l.id.isNull() || ids.contains(l.id)) problem("工程包含无效或重复的图层编号。");
+        ids.insert(l.id);
+        l.name=name;l.visible=entry["visible"].toBool(true);
+        applyStyle(l,entry["style"].toObject());
+        if (l.crs().isEmpty()!=p.crs.isEmpty()) problem("工程中有图层缺少坐标信息。");
+        checkCompatible(p,l);
+        p.layers.append(std::move(l));
+    }
+    if (!ids.contains(p.active) && !p.layers.isEmpty()) p.active=p.layers.first().id;
+    return p;
+}
+} // namespace mygis

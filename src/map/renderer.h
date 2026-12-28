@@ -1,0 +1,40 @@
+#pragma once
+#include "core/model.h"
+#include "core/spatial_index.h"
+#include <QHash>
+#include <QImage>
+#include <QTransform>
+
+namespace mygis {
+struct DisplayLayer {
+    VectorData source;
+    QString mapCrs;
+    VectorData map;
+    std::shared_ptr<SpatialIndex> index;
+};
+using DisplayCache = QHash<QUuid,std::shared_ptr<const DisplayLayer>>;
+struct Frame {
+    QImage image;
+    QRectF view;
+    QStringList errors;
+    DisplayCache cache;
+    double metersPerPixel=0;
+};
+struct RenderOptions {
+    QSize size;
+    double scale=1;
+    QColor background=QColor("#f3f4ee");
+    bool selections=true;
+    bool labels=true;
+};
+QRectF fitBounds(const QRectF& bounds,const QSize& size,double padding=0);
+QRectF allBounds(const Project& p);
+QTransform toScreen(const QRectF& view,const QSize& size);
+QColor symbolColor(const Symbol& symbol,const Feature& feature);
+Frame render(const Project& project,const RenderOptions& options,const DisplayCache& old={});
+QVector<int> pick(const DisplayLayer& layer,QPointF p,double radius);
+QVector<int> selectBox(const DisplayLayer& layer,const QRectF& area);
+QString readableDistance(double meters);
+QString readableArea(double squareMeters);
+QString legendCaption(const Layer& l,int i);
+}

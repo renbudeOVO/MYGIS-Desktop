@@ -18,4 +18,3 @@ public:
     std::pair<int,double> nearest(const Geometry& geom, const VectorData& indexed) const;
 };
 }
-

@@ -15,4 +15,3 @@ void exportVector(const VectorData& data, const QString& path);
 QStringList exportWarnings(const VectorData& data, const QString& extension);
 OGRwkbGeometryType inferredGeometry(const VectorData& data);
 }
-

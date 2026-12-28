@@ -56,4 +56,3 @@ inline QString realData() { return qEnvironmentVariable("MYGIS_TEST_DATA"); }
     try { fn(); fputs("OK\n",stdout);return 0; } \
     catch(const std::exception& err) {fprintf(stderr,"%s\n",err.what());return 1;} \
 }
-

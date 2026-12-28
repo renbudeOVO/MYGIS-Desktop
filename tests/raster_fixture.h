@@ -24,4 +24,3 @@ inline RasterInfo grid(const QString& name,int nb=2,double x=500000,GDALDataType
     return readRaster(name);
 }
 }
-

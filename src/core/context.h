@@ -31,4 +31,3 @@ int reportGdal(double ratio, const char*, void*);
 void initializeGis(const QString& runtimeDir = {});
 QString gdalVersion();
 }
-

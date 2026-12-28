@@ -181,4 +181,3 @@ VectorData contours(const RasterInfo& info,int band,double interval) {
     return result;
 }
 }
-

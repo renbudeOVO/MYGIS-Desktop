@@ -125,4 +125,3 @@ double Formula::evaluate(double a,double b) const noexcept {
     return std::isfinite(s[0])?s[0]:nan;
 }
 }
-

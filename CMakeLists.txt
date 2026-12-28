@@ -7,7 +7,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 option(MYGIS_TESTS "Build regression tests" ON)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Svg Concurrent PrintSupport)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Svg Concurrent PrintSupport)
 find_path(GDAL_INCLUDE_DIR gdal_priv.h PATH_SUFFIXES gdal REQUIRED)
 find_library(GDAL_LIB NAMES gdal gdal_i REQUIRED)
 find_library(PROJ_LIB NAMES proj REQUIRED)
@@ -24,6 +24,14 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/map/layout.cpp
+  src/analysis/batch.cpp
+  src/analysis/classify.cpp
+  src/core/edit.cpp
+  src/analysis/operation.cpp
+  src/core/demo.cpp
+  src/map/renderer.cpp
+  src/core/project.cpp
   src/analysis/bridge.cpp
   src/analysis/raster_jobs.cpp
   src/analysis/formula.cpp
@@ -38,6 +46,31 @@ target_include_directories(mygis_core PUBLIC src)
 target_include_directories(mygis_core SYSTEM PUBLIC "${GDAL_INCLUDE_DIR}" "${PROJ_INCLUDE_DIR}")
 target_link_libraries(mygis_core PUBLIC Qt6::Core Qt6::Gui ${GDAL_LIB} ${PROJ_LIB} ${GEOS_LIB})
 
+add_library(mygis_ui STATIC
+  src/ui/widgets.cpp
+  src/ui/guide.cpp
+  src/ui/layout_dialog.cpp
+  src/ui/batch.cpp
+  src/ui/details.cpp
+  src/ui/style.cpp
+  src/ui/window_process.cpp
+  src/ui/window_edit.cpp
+  src/ui/window_io.cpp
+  src/ui/attributes.cpp
+  src/ui/window.cpp
+  src/ui/attributes.h
+  src/ui/tool_dialog.cpp
+  src/ui/catalog.cpp
+  src/ui/layers.cpp
+  src/ui/jobs.cpp
+  src/ui/canvas.cpp
+)
+target_link_libraries(mygis_ui PUBLIC mygis_core Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport)
+
+add_executable(MYGIS WIN32 src/main.cpp src/self_test.cpp assets/ui.qrc)
+target_link_libraries(MYGIS PRIVATE mygis_ui)
+target_compile_definitions(MYGIS PRIVATE MYGIS_VERSION="${PROJECT_VERSION}")
+
 if(MYGIS_TESTS)
   enable_testing()
   find_package(Qt6 REQUIRED COMPONENTS Test)
@@ -47,6 +80,15 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(ui_tests)
+  target_sources(ui_tests PRIVATE assets/ui.qrc)
+  target_link_libraries(ui_tests PRIVATE mygis_ui)
+  set_tests_properties(ui_tests PROPERTIES TIMEOUT 90)
+  add_gis_test(layout_tests)
+  add_gis_test(classify_tests)
+  add_gis_test(edit_tests)
+  add_gis_test(render_tests)
+  add_gis_test(project_tests)
   add_gis_test(raster_jobs_tests)
   add_gis_test(raster_tests)
   add_gis_test(vector_tests)

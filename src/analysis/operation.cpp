@@ -1,0 +1,83 @@
+#include "analysis/operation.h"
+#include "analysis/vector.h"
+#include "core/geo.h"
+#include "core/context.h"
+#include "core/project.h"
+#include "core/vector_io.h"
+#include <QFileInfo>
+
+namespace mygis {
+namespace {
+const QSet<QString> pairs{"intersection","join","clip","difference","select","within",
+        "count","disjoint","nearest","farther","nearby","union"};
+const QSet<QString> vectorOps{"geometry","reproject","repair","hull","convex","envelope","centroid",
+        "surface","boundary","explode","dissolve","buffer","simplify"};
+const QSet<QString> twoBands{"ndvi","ndwi","ndbi","savi","formula","add","subtract","multiply","divide"};
+VectorData input(const Layer& l,bool selected,bool repair,int& fixes) {
+    if (l.raster) problem("本操作需要矢量图层。");
+    if (selected && l.selected.isEmpty()) problem("没有选中的要素。");
+    auto data=selected?subset(l.data,l.selected):l.data;
+    if (repair) {
+        for (const auto& f:std::as_const(data.features)) {
+            progress();
+            if(present(f.geom) && !f.geom->IsValid()) ++fixes;
+        }
+        if (fixes) data=analyzeVector("repair",data);
+    }
+    return data;
+}
+}
+bool pairOperation(const QString& id) {return pairs.contains(id);}
+bool bandPair(const QString& id) {return twoBands.contains(id);}
+bool multipleFiles(const QString& id) {return id=="stack" || id=="mosaic";}
+bool usesMask(const QString& id) {return id=="zonal"||id=="mask"||id=="sample"||id=="rasterize";}
+bool primaryRaster(const QString& id) {return !(vectorOps.contains(id)||pairs.contains(id));}
+bool vectorOutput(const QString& id) {return !primaryRaster(id)||id=="zonal"||id=="sample"||id=="contours";}
+
+const Layer& requireLayer(const Project& p,QUuid id) {
+    for(const auto& l:p.layers) if (l.id==id) return l;
+    problem("请选择有效图层。");
+}
+
+OperationResult execute(const Project& p,const Operation& req) {
+    const auto& op=req.id;
+    const auto& first=requireLayer(p,req.first);
+    int fixA=0,fixB=0;
+    OperationResult result;
+    auto& out=result.layer;
+    out.name=req.resultName;
+    out.embedded=vectorOutput(op);
+    if (!primaryRaster(op)) {
+        auto a=input(first,req.selectionA,req.repair && op!="repair",fixA);
+        VectorData b;
+        if(pairOperation(op)) b=input(requireLayer(p,req.second),req.selectionB,req.repair,fixB);
+        out.data=analyzeVector(op,a,pairOperation(op)?&b:nullptr,req.parameter,req.field);
+    } else {
+        if(!first.raster) problem("请选择栅格图层。");
+        RasterJob job=req.raster;job.op=op;
+        if(op=="rclip") job.op="clip";
+        if(op=="rproject") job.op="reproject";
+        if(usesMask(op)) job.mask=input(requireLayer(p,req.second),req.selectionB,req.repair,fixB);
+        if(op=="zonal") out.data=zonalStatistics(first.image,job.band,job.mask);
+        else if(op=="sample") out.data=samplePoints(first.image,job.band,job.mask);
+        else if(op=="contours") out.data=contours(first.image,job.band,req.parameter);
+        else {
+            if (op=="rasterize") rasterize(job.mask,first.image,job.output,int(req.parameter));
+            else runRaster(first.image,job);
+            out=openLayer(job.output,true);
+            if (!req.resultName.isEmpty()) out.name=req.resultName;
+            if (twoBands.contains(op) || op=="slope" || op=="reclass") out.rasterStyle.mode="pseudo";
+        }
+    }
+    if(!out.raster) {
+        out.data.geometryType=inferredGeometry(out.data);
+        out.symbol.color=QColor("#df6a35");
+        out.symbol.fill=.33;
+        out.symbol.outline=1.65;
+        if(out.name.isEmpty()) out.name="分析结果";
+    }
+    result.details=layerSummary(out);
+    if(fixA+fixB) result.details+=QString(" · 已修复 %1 个无效几何副本").arg(fixA+fixB);
+    return result;
+}
+}

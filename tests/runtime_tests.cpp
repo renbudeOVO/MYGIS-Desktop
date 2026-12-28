@@ -31,4 +31,3 @@ int main(int argc, char** argv) {
             GDALVersionInfo("RELEASE_NAME"), GEOSversion(),GetGDALDriverManager()->GetDriverCount());
     return 0;
 }
-
