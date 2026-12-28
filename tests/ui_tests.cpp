@@ -75,6 +75,30 @@ void plan(QString state,QString button={},int ms=100) {
     });
 }
 const Layer& selectedLayer(const MainWindow& window) {return requireLayer(window.state(),window.state().active);}
+void checkProfile(QWidget* parent,const Project& project){
+    QTimer::singleShot(100,qApp,[]{
+        auto* dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dlg){failure="missing profile";return;}
+        try {
+            auto* map=need(dlg->findChild<Canvas*>("profileMap"));
+            wait(map);const auto xy=map->rect().center();
+            QTest::mouseClick(map,Qt::LeftButton,{},xy+QPoint(-120,63));
+            QTest::mouseClick(map,Qt::LeftButton,{},xy+QPoint(-26,-52));
+            QTest::mouseClick(map,Qt::LeftButton,{},xy+QPoint(128,28));
+            QTest::keyClick(map,Qt::Key_Return);
+            auto* button=need(byText(dlg,"采样点添加到地图"));CHECK(button->isEnabled());
+            auto* step=need(dlg->findChild<QDoubleSpinBox*>("profileStep"));
+            step->setValue(20);CHECK(!button->isEnabled());
+            click(dlg,"生成剖面");CHECK(button->isEnabled());
+            auto* plot=need(dlg->findChild<QWidget*>("profilePlot"));
+            QTest::mouseMove(plot,plot->rect().center());QTest::qWait(50);
+            capture(dlg,"profile");
+            button->click();
+        }catch(const std::exception& e){failure=QString::fromUtf8(e.what());dlg->reject();}
+    });
+    auto output=profileDialog(parent,project);
+    CHECK(failure.isEmpty()&&output&&output->embedded&&output->data.fields.size()==5&&output->data.features.size()>15);
+}
 void checkRegistration(QWidget* parent,Project project,const QDir& dir) {
     auto original=project.layers[project.layers.size()-2].image;
     project.view=original.bounds;
@@ -587,10 +611,11 @@ void run(QApplication& app) {
     auto source=importTable(&window,project,points,&doInfer);
     CHECK(doInfer && source.data.features.size()==3 && !source.data.features[0].geom);
     checkRegistration(&window,project,QDir(temp.path()));
+    checkProfile(&window,project);
     verifyParameters(&window,project);
     for(auto& item:catalog()) {
         if(item.id=="calc"||item.id=="match"||item.id=="summary")continue;
-        if(item.id=="georef"||item.id=="compare")continue;
+        if(item.id=="georef"||item.id=="compare"||item.id=="profile")continue;
         if(item.id=="stats"||item.id=="batch"||item.id=="route"||item.id=="coordinates")continue;
         ToolDialog dialog(&window,project,item.id);
         CHECK(!dialog.windowTitle().isEmpty()&&byText(&dialog,"运行并添加"));

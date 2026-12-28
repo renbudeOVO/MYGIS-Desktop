@@ -533,7 +533,7 @@ void MainWindow::command(const QString& action) {
         if(action=="polygon"){beginDraw(Mode::Polygon);return;}
         if(!active()){notify("请先添加数据，或从工程菜单打开练习地图。");return;}
         auto i=activeRow();
-        if(action=="compare"){process("compare");return;}
+        if(action=="compare"||action=="profile"){process(action);return;}
         if(action=="duplicate"){
             auto next=project;
             auto copy=*active();copy.id=QUuid::createUuid();copy.selected.clear();

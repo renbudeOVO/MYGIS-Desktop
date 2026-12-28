@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/analysis/profile.cpp
   src/analysis/surface.cpp
   src/analysis/terrain.cpp
   src/analysis/grid_warp.cpp
@@ -67,6 +68,7 @@ target_link_libraries(mygis_core PUBLIC Qt6::Core Qt6::Gui ${GDAL_LIB} ${PROJ_LI
 
 add_library(mygis_ui STATIC
   src/ui/widgets.cpp
+  src/ui/profile.cpp
   src/ui/window_navigation.cpp
   src/ui/comparison.cpp
   src/ui/canvas_edit.cpp
@@ -123,6 +125,7 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(profile_tests)
   add_gis_test(surface_tests)
   add_gis_test(terrain_tests)
   add_gis_test(warp_tests)

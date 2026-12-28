@@ -101,6 +101,7 @@ const QVector<ToolSpec>& catalog() {
         {"equalize","直方图均衡化","增强单波段显示对比度","stats",Raster,"增强 直方图 equalize",
             "生成 0–255 的增强值，适合显示。定量分析请继续使用原始影像。"},
         {"stats","像元统计与直方图","查看有效数量、均值和数值分布","stats",Raster,"统计 直方图 histogram"},
+        {"profile","地形剖面","沿手绘线或已有折线查看高程起伏","mountain",Raster,"profile 高程曲线 地形剖面 纵断面 DEM 爬升"},
         {"hillshade","山体阴影","从 DEM 生成地形明暗图","mountain",Raster,"dem 晕渲 hillshade"},
         {"slope","坡度","计算地表倾斜角，单位为度","mountain",Raster,"dem slope"},
         {"aspect","坡向","从正北起顺时针计算方位角","mountain",Raster,"dem aspect"},

@@ -67,6 +67,19 @@ QString record(const Project& project,const Operation& req,const OperationResult
 }
 void MainWindow::process(const QString& id,const QRectF& clip) {
     if(id=="calc"||id=="summary"||id=="match"){attributeTool(id);return;}
+    if(id=="profile") {
+        if(std::none_of(project.layers.cbegin(),project.layers.cend(),[](const Layer& l){return l.raster;}))chooseData();
+        if(project.layers.isEmpty())return;
+        auto result=profileDialog(this,project);
+        if(!result)return;
+        auto next=project;
+        next.history<<QString("地形剖面   %1   ·   %2 个采样点").arg(result->name).arg(result->data.features.size());
+        if(next.history.size()>200)next.history.removeFirst();
+        next.active=result->id;next.layers.prepend(std::move(*result));
+        commit(std::move(next),"保存剖面采样点");
+        notify("剖面采样点已添加。打开属性表可查看里程、高程和坡度。");
+        return;
+    }
     if(id=="compare"){
         if(project.layers.isEmpty())chooseData();
         if(project.layers.isEmpty())return;
