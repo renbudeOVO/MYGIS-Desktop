@@ -24,6 +24,13 @@ QString record(const Project& project,const Operation& req,const OperationResult
     QStringList details;
     details<<QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss")+"   "+def.name;
     details<<"输入图层  "+input.name+(req.selectionA?QString("（选择 %1 条）").arg(input.selected.size()):QString{});
+    if(req.id=="merge"){
+        QStringList names;
+        for(auto id:req.sources)names<<requireLayer(project,id).name;
+        details<<"合并顺序  "+names.join(" → ")+(req.selectionA?"  仅已选":"  所有要素");
+    }
+    if(req.id=="polygonize")details<<QString("第 %1 波段   %2邻域   最小 %3 个像元").arg(req.raster.band)
+        .arg(req.eightConnected?"八":"四").arg(req.parameter);
     if(!req.second.isNull()) {
         const auto& b=requireLayer(project,req.second);
         details<<"参考图层  "+b.name+(req.selectionB?QString("（选择 %1 条）").arg(b.selected.size()):QString{});
@@ -61,7 +68,7 @@ void MainWindow::process(const QString& id,const QRectF& clip) {
         for(const auto& l:std::as_const(project.layers)) {
             if(l.raster)++rasters;else ++vectors;
         }
-        int needV=pairOperation(id)?2:(!primaryRaster(id)||usesMask(id))?1:0;
+        int needV=(pairOperation(id)||id=="merge")?2:(!primaryRaster(id)||usesMask(id))?1:0;
         int needR=(multipleFiles(id)||id=="align")?2:primaryRaster(id)?1:0;
         return (rasters<needR?QString("至少 %1 个栅格图层").arg(needR):QString{})+
             ((rasters<needR&&vectors<needV)?" 和 ":"")+

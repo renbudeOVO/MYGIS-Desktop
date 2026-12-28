@@ -1,5 +1,6 @@
 #include "analysis/operation.h"
 #include "analysis/vector.h"
+#include "analysis/merge.h"
 #include "core/geo.h"
 #include "core/context.h"
 #include "core/project.h"
@@ -10,7 +11,7 @@ namespace mygis {
 namespace {
 const QSet<QString> pairs{"intersection","join","clip","difference","select","within",
         "count","disjoint","nearest","farther","nearby","union"};
-const QSet<QString> vectorOps{"geometry","reproject","repair","hull","convex","envelope","centroid",
+const QSet<QString> vectorOps{"merge","geometry","reproject","repair","hull","convex","envelope","centroid",
         "surface","boundary","explode","dissolve","buffer","simplify"};
 const QSet<QString> twoBands{"ndvi","ndwi","ndbi","savi","formula","add","subtract","multiply","divide"};
 VectorData input(const Layer& l,bool selected,bool repair,int& fixes) {
@@ -32,7 +33,7 @@ bool bandPair(const QString& id) {return twoBands.contains(id);}
 bool multipleFiles(const QString& id) {return id=="stack" || id=="mosaic";}
 bool usesMask(const QString& id) {return id=="zonal"||id=="mask"||id=="sample"||id=="rasterize";}
 bool primaryRaster(const QString& id) {return !(vectorOps.contains(id)||pairs.contains(id));}
-bool vectorOutput(const QString& id) {return !primaryRaster(id)||id=="zonal"||id=="sample"||id=="contours";}
+bool vectorOutput(const QString& id) {return !primaryRaster(id)||id=="zonal"||id=="sample"||id=="contours"||id=="polygonize";}
 
 const Layer& requireLayer(const Project& p,QUuid id) {
     for(const auto& l:p.layers) if (l.id==id) return l;
@@ -47,7 +48,9 @@ OperationResult execute(const Project& p,const Operation& req) {
     auto& out=result.layer;
     out.name=req.resultName;
     out.embedded=vectorOutput(op);
-    if (!primaryRaster(op)) {
+    if(op=="merge"){
+        out.data=mergeLayers(p,req.sources,req.selectionA);
+    }else if (!primaryRaster(op)) {
         auto a=input(first,req.selectionA,req.repair && op!="repair",fixA);
         VectorData b;
         if(pairOperation(op)) b=input(requireLayer(p,req.second),req.selectionB,req.repair,fixB);
@@ -65,6 +68,7 @@ OperationResult execute(const Project& p,const Operation& req) {
         }
         if(op=="zonal") out.data=zonalStatistics(first.image,job.band,job.mask);
         else if(op=="sample") out.data=samplePoints(first.image,job.band,job.mask);
+        else if(op=="polygonize")out.data=polygonize(first.image,job.band,req.eightConnected,std::max(1,int(req.parameter)),&out.symbol);
         else if(op=="contours") out.data=contours(first.image,job.band,req.parameter);
         else {
             if (op=="rasterize") rasterize(job.mask,first.image,job.output,int(req.parameter));
@@ -79,11 +83,13 @@ OperationResult execute(const Project& p,const Operation& req) {
         out.symbol.color=QColor("#df6a35");
         out.symbol.fill=.33;
         out.symbol.outline=1.65;
+        if(op=="polygonize"){out.symbol.fill=.8;out.symbol.outline=.45;}
         if(out.name.isEmpty()) out.name="分析结果";
     }
     result.details=layerSummary(out);
     if((op=="ndvi"||op=="ndwi"||op=="ndbi")&&out.image.analysis.value("outside").toInteger()>0)
         result.details+=QString(" · %1 个像元超出 −1 至 1，见图层详情").arg(out.image.analysis.value("outside").toInteger());
+    if(op=="merge"&&!out.data.warnings.isEmpty())result.details+=" · "+out.data.warnings.first();
     if(op=="quality")result.details+=QString(" · 质量筛选通过 %1 个像元").arg(out.image.analysis.value("kept").toInteger());
     if(op=="pca"||op=="kmeans")result.details+=" · 详情中可查看分析报告";
     if(fixA+fixB) result.details+=QString(" · 已修复 %1 个无效几何副本").arg(fixA+fixB);

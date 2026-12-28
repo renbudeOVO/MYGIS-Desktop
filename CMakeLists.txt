@@ -24,6 +24,8 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/analysis/polygonize.cpp
+  src/analysis/merge.cpp
   src/map/snap.cpp
   src/analysis/registration.cpp
   src/analysis/verify.cpp
@@ -114,6 +116,7 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(regions_tests)
   add_gis_test(registration_tests)
   add_gis_test(quality_tests)
   add_gis_test(spectral_tests)

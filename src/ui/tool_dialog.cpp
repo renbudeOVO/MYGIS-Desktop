@@ -179,6 +179,20 @@ QComboBox* ToolDialog::layerBox(bool raster,bool second) {
 
 void ToolDialog::createInputs() {
     group("输入数据");
+    if(id=="merge"){
+        sources=new QListWidget;sources->setObjectName("mergeLayers");
+        sources->setDragDropMode(QListWidget::InternalMove);sources->setMinimumHeight(184);
+        for(const auto& l:project.layers)if(!l.raster){
+            auto* item=new QListWidgetItem(l.name+" · "+layerSummary(l),sources);
+            item->setData(Qt::UserRole,l.id);item->setToolTip(crsName(l.crs()));
+            item->setFlags(item->flags()&~Qt::ItemIsDropEnabled);
+            item->setCheckState(l.id==project.active?Qt::Checked:Qt::Unchecked);
+        }
+        form->addRow(text("勾选至少两个同类图层，拖动行调整顺序。第一个勾选的图层决定输出坐标系。","muted",true));
+        form->addRow(sources);
+        onlyA=new QCheckBox("仅使用各图层中已选中的要素");form->addRow(onlyA);
+        return;
+    }
     if(multipleFiles(id)) {
         sources=new QListWidget;sources->setDragDropMode(QListWidget::InternalMove);
         sources->setMinimumHeight(135);sources->setMaximumHeight(180);
@@ -202,7 +216,7 @@ void ToolDialog::createInputs() {
         onlyA=new QCheckBox("仅处理选中的要素");form->addRow({},onlyA);
     }
     if (ras && (bandPair(id)||terrainOp(id)||id=="extract"||id=="zonal"||id=="sample"||
-                id=="reclass"||id=="scale"||id=="equalize")) {
+                id=="polygonize"||id=="reclass"||id=="scale"||id=="equalize")) {
         bandA=combo();bandA->setObjectName("bandA");form->addRow(bandPair(id)?roleA(id):"波段",bandA);
     }
     if (pairOperation(id)||usesMask(id)||bandPair(id)||id=="align"||id=="quality") {
@@ -224,6 +238,13 @@ void ToolDialog::createInputs() {
 
 
 void ToolDialog::createOptions() {
+    if(id=="polygonize"){
+        group("图斑规则");
+        value=number(1,1e9,1,0);value->setSuffix(" 个像元");
+        form->addRow("最小图斑",value);
+        diagonal=new QCheckBox("对角相接也合并（八邻域）");form->addRow(diagonal);
+        form->addRow(text("小于阈值的图斑会从结果中移除，原图保留。","muted",true));
+    }
     if (id=="buffer" || id=="farther" || id=="nearby" || id=="simplify" || id=="contours") {
         group("分析参数");
         value=number(id=="buffer"?-1e7:0,1e8,id=="contours"?10:id=="simplify"?5:500,3);
@@ -520,9 +541,11 @@ void ToolDialog::apply() {
                 QUuid key=item->data(Qt::UserRole).toUuid();
                 if(r.first.isNull()) r.first=key;
                 const auto& layer=requireLayer(project,key);
+                if(id=="merge"){r.sources<<key;continue;}
                 j.paths<<layer.image.path;j.inputCrs<<layer.crs();
             }
-            if(j.paths.size()<2) problem("请至少勾选两个栅格文件。");
+            if(id=="merge"){if(r.sources.size()<2)problem("请至少勾选两个矢量图层。");}
+            else if(j.paths.size()<2) problem("请至少勾选两个栅格文件。");
         } else {
             r.first=a->currentData().toUuid();
             if(r.first.isNull()) problem("缺少输入图层。请先添加数据。");
@@ -536,6 +559,7 @@ void ToolDialog::apply() {
         }
         auto& src=requireLayer(project,r.first);
         r.selectionA=onlyA && onlyA->isChecked();r.selectionB=onlyB&&onlyB->isChecked();
+        r.eightConnected=diagonal&&diagonal->isChecked();
         r.repair=repair && repair->isChecked();
         if(bandA)j.band=bandA->currentData().toInt();
         if(bandB)j.otherBand=bandB->currentData().toInt();

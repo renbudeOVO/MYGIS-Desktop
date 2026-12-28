@@ -10,6 +10,8 @@ struct Operation {
     QString field;
     QString resultName;
     RasterJob raster;
+    QVector<QUuid> sources;
+    bool eightConnected=false;
 };
 struct OperationResult {
     Layer layer;

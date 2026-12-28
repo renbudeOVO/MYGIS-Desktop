@@ -220,6 +220,11 @@ void checkMainWindow(MainWindow& win,const QString& file) {
         CHECK(selectedLayer(win).image.analysis.value("method").toString()==spectralOp);
         capture(&win,"result-"+spectralOp);
         plan("report-"+spectralOp,{},380);layerList->command("info");
+        if(spectralOp=="kmeans"){
+            plan("tool-polygonize","运行并添加");tools->open("polygonize");wait(map);
+            CHECK(failure.isEmpty()&&!selectedLayer(win).raster&&selectedLayer(win).symbol.categories.size()>1);
+            capture(&win,"result-polygonize");layerList->command("undo");wait(map);
+        }
         layerList->command("undo");wait(map);
         CHECK(win.state().active==activeId);
     }
@@ -386,6 +391,14 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     win.close();
 }
 void verifyParameters(QWidget* host,Project project) {
+    ToolDialog merge(host,project,"merge");
+    auto* sources=need(merge.findChild<QListWidget*>("mergeLayers"));
+    for(int i=0;i<sources->count();++i){
+        auto& layer=requireLayer(project,sources->item(i)->data(Qt::UserRole).toUuid());
+        sources->item(i)->setCheckState(wkbFlatten(layer.data.geometryType)==wkbPoint?Qt::Checked:Qt::Unchecked);
+    }
+    plan("merge","运行并添加");CHECK(merge.exec()&&merge.request.sources.size()==2);
+    CHECK(execute(project,merge.request).layer.data.features.size()==50);
     ToolDialog quality(host,project,"quality");
     auto* qaMode=need(quality.findChild<QComboBox*>("qualityMode"));
     auto* codes=need(quality.findChild<QLineEdit*>("qualityCodes"));

@@ -30,6 +30,7 @@ class ToolDialog final : public QDialog {
     QComboBox* qaPolicy=nullptr;
     QCheckBox *qaAlign=nullptr,*qaCalibrate=nullptr;
     QCheckBox* standardize=nullptr;
+    QCheckBox* diagonal=nullptr;
     QCheckBox *onlyA=nullptr,*onlyB=nullptr,*repair=nullptr,*byte=nullptr,*pyramids=nullptr,*independent=nullptr;
     QListWidget* sources=nullptr;
     QLabel *info=nullptr,*warning=nullptr;

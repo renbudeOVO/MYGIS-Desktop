@@ -54,6 +54,7 @@ RasterInfo readRaster(const QString& path);
 QStringList subdatasets(const QString& path);
 QString resolveRasterPath(const QString& path);
 bool sameGrid(const RasterInfo& a, const RasterInfo& b);
+VectorData polygonize(const RasterInfo& info,int band,bool eightConnected=false,int minPixels=1,Symbol* symbol=nullptr);
 VectorData contours(const RasterInfo& info, int band, double interval);
 VectorData zonalStatistics(const RasterInfo& info, int band, const VectorData& polygons);
 VectorData samplePoints(const RasterInfo& info, int band, const VectorData& points);
