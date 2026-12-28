@@ -104,7 +104,7 @@ ToolDialog::ToolDialog(QWidget* parent,const Project& p,QString key,QRectF exten
     heading->addWidget(glyph(def.icon,"#087a6d",24));heading->addWidget(text(def.name,"title"));
     heading->addStretch();title->addLayout(heading);
     auto note=def.note;
-    if (terrainOp(id) && id!="contours") note="使用具有投影坐标的 DEM，水平与高程单位均应为米。";
+    if (terrainOp(id) && id!="contours") note="自动应用高程波段的比例和偏移。经纬度、网络墨卡托或非米制图幅将转到局部米制网格，结果在详情中注明。";
     title->addWidget(text(note.isEmpty()?def.description:note,"muted",true));
     root->addWidget(header);root->addWidget(divider());
     auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);
@@ -124,6 +124,7 @@ ToolDialog::ToolDialog(QWidget* parent,const Project& p,QString key,QRectF exten
     connect(cancel,&QPushButton::clicked,this,&QDialog::reject);
     connect(go,&QPushButton::clicked,this,&ToolDialog::apply);
     if(a)connect(a,&QComboBox::currentIndexChanged,this,&ToolDialog::updateInputs);
+    if(terrainOp(id)&&bandA)connect(bandA,&QComboBox::currentIndexChanged,this,&ToolDialog::updateInputs);
     if(b)connect(b,&QComboBox::currentIndexChanged,this,&ToolDialog::updateInputs);
     if(format)connect(format,&QComboBox::currentIndexChanged,this,&ToolDialog::updateOutput);
     updateInputs();
@@ -238,6 +239,25 @@ void ToolDialog::createInputs() {
 
 
 void ToolDialog::createOptions() {
+    if(terrainOp(id)&&id!="contours") {
+        group("地形参数");
+        heightChoice=combo();
+        heightChoice->addItem("读取影像单位，缺失时按米","auto");
+        heightChoice->addItem("米","m");heightChoice->addItem("厘米","cm");
+        heightChoice->addItem("英尺","ft");heightChoice->addItem("美国测量英尺","us-ft");
+        form->addRow("高度单位",heightChoice);
+        if(id=="slope") {
+            slopeChoice=combo();slopeChoice->addItems({"角度（°）","百分比（升高 / 水平距离）"});
+            form->addRow("坡度表示",slopeChoice);
+        }
+        if(id=="hillshade") {
+            azimuth=number(0,360,315,1);altitude=number(.1,89.9,45,1);exaggeration=number(.01,1000,1,2);
+            azimuth->setSuffix("°");altitude->setSuffix("°");exaggeration->setSuffix(" 倍");
+            form->addRow("光源方位角",azimuth);form->addRow("光源高度角",altitude);
+            form->addRow("垂直夸张",exaggeration);
+            form->addRow(text("方位角从网格北顺时针计算。315° 为西北光，调低高度角能突出浅缓起伏。","muted",true));
+        }
+    }
     if(id=="polygonize"){
         group("图斑规则");
         value=number(1,1e9,1,0);value->setSuffix(" 个像元");
@@ -421,7 +441,7 @@ void ToolDialog::calibrationPreset() {
 
 void ToolDialog::updateInputs() {
     auto refresh=[&](QComboBox* source,QComboBox* band,QCheckBox* check,bool second) {
-        if (!source || source->currentIndex()<0 || (sender()==a && second) || (b && sender()==b && !second))return;
+        if (!source || source->currentIndex()<0 || (sender()==bandA&&bandA) || (sender()==a && second) || (b && sender()==b && !second))return;
         auto& layer=requireLayer(project,source->currentData().toUuid());
         if (band) {
             auto was=band->currentData().toInt();
@@ -458,7 +478,11 @@ void ToolDialog::updateInputs() {
         if(l.raster) {
             message+="   ·   像元 "+QString::number(l.image.pixelWidth,'g',7);
             if(l.image.categorical) message+="   ·   分类图";
-            if (l.image.scales.value(0,1)!=1 || l.image.offsets.value(0)!=0)
+            if(terrainOp(id)) {
+                const auto unit=l.image.units.value(bandA?bandA->currentData().toInt()-1:0);
+                message+=unit.isEmpty()?"   ·   原图未注明高度单位":"   ·   高度单位 "+unit;
+                if(id=="contours")message+="\n按定标后的数值提取等值线，使用原图单位。";
+            } else if (l.image.scales.value(0,1)!=1 || l.image.offsets.value(0)!=0)
                 message+=QString("\n源首波段乘数 %1，偏移 %2。分析使用原始值，请核对定标参数。")
                     .arg(l.image.scales[0],0,'g',10).arg(l.image.offsets[0],0,'g',9);
             if(id=="resample" && value && (!b||sender()!=b))value->setValue(l.image.pixelWidth*2);
@@ -569,6 +593,9 @@ void ToolDialog::apply() {
             else r.parameter=field->currentData().toInt();
         }
         if(crs)r.field=j.targetCrs=targetReference(crs);
+        if(heightChoice)j.heightUnit=heightChoice->currentData().toString();
+        if(slopeChoice)j.percentSlope=slopeChoice->currentIndex()==1;
+        if(azimuth){j.azimuth=azimuth->value();j.altitude=altitude->value();j.exaggeration=exaggeration->value();}
         if(resampling) j.resampling=resampling->currentData().toString();
         if(id=="resample") j.resolution=r.parameter;
         if(id=="rclip"){j.extent=clip.isValid()?clip:project.view;j.extentCrs=project.crs;}

@@ -328,6 +328,7 @@ RasterInfo readRaster(const QString& path) {
     for(int i=1;i<=info.bands;++i) {
         auto& band=getBand(*ds,i);
         QString desc=QString::fromUtf8(band.GetDescription());
+        info.units<<QString::fromUtf8(band.GetUnitType());
         info.bandNames << (desc.isEmpty()?QString("波段 %1").arg(i):desc);
         int ok=0;
         const auto nodata=band.GetNoDataValue(&ok);

@@ -124,24 +124,6 @@ Dataset calculate(GDALDataset& a,const RasterInfo& info,const QString& path, con
     return out;
 }
 
-Dataset terrain(GDALDataset& ds,const QString& path,const RasterJob& job) {
-    const auto* sr=ds.GetSpatialRef();
-    if (!sr || !sr->IsProjected()) fail("请先把 DEM 转换为以米为单位的投影坐标系。");
-    if (std::abs(sr->GetLinearUnits()-1)>1e-8) fail("地形工具需要平面单位和高程单位均为米。");
-    getBand(ds,job.band);
-    QStringList args{"-of","GTiff","-b",QString::number(job.band),"-compute_edges"};
-    if (job.op=="slope" || job.op=="hillshade") args<<"-s"<<"1";
-    auto options=arguments(args+tiled);
-    std::unique_ptr<GDALDEMProcessingOptions,decltype(&GDALDEMProcessingOptionsFree)> opt(
-        GDALDEMProcessingOptionsNew(options.List(),nullptr),GDALDEMProcessingOptionsFree);
-    if (!opt) fail("地形参数无效。",true);
-    GDALDEMProcessingOptionsSetProgress(opt.get(),reportGdal,nullptr);
-    Dataset out(GDALDataset::FromHandle(GDALDEMProcessing(path.toUtf8(),&ds,job.op.toUtf8(),nullptr,opt.get(),nullptr)));
-    if (!out) fail("地形分析失败，请确认 DEM 单位和有效范围。",true);
-    return out;
-}
-
-
 Dataset stack(GDALDataset& first,const QString& result,const RasterJob& job) {
     if (job.paths.size()<2) fail("至少需要两个文件才能合成波段。");
     if (!job.bandOrder.isEmpty() && job.bandOrder.size()!=job.paths.size()) fail("波段与文件数量不符。");

@@ -45,6 +45,9 @@ struct RasterJob {
     bool calibrate=false; // apply each data band's stored scale and offset
     int components = 0; // PCA, 0 for all
     int classes = 5;
+    QString heightUnit="auto";
+    double azimuth=315, altitude=45, exaggeration=1;
+    bool percentSlope=false;
     bool standardize = false; // spectral operations on stored pixel values
 };
 
@@ -74,8 +77,9 @@ QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QStr
 QVector<double> sampleRaster(const RasterInfo& info, const QPointF& point);
 RasterStats rasterStats(const RasterInfo& info, int band);
 
-// ndvi / add / subtract / multiply / divide 需同网格。坡度、坡向与山影使用投影 DEM。
-// slope / aspect / hillshade / extract / clip / reproject 均输出新 GeoTIFF，禁止覆盖。
+// ndvi / add / subtract / multiply / divide 需同网格。坡度、坡向与山影接收已定位的 DEM。
+// 地形工具在局部米制投影上计算，应用 DEM 波段定标参数及高度单位。
+double heightToMetres(const QString& unit,const QString& choice="auto");
 void runRaster(const RasterInfo& info, const RasterJob& job);
 
 } // namespace mygis

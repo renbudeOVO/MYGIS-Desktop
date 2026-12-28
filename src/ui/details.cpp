@@ -187,6 +187,13 @@ void layerInfo(QWidget* parent,const Layer& l) {
         add("数据类型",l.image.type);
         const auto& r=l.image.analysis;
         const auto method=r.value("method").toString();
+        if(r.value("terrain").toBool()) {
+            add("地形分析",r.value("label").toString()+(r.value("regridded").toBool()?"  ·  双线性转到局部网格":"  ·  原图网格"));
+            add("高程换算",QString("（原始值 × %1 + %2）× %3 米").arg(decimal(r["scale"].toDouble()),
+                decimal(r["offset"].toDouble()),decimal(r["heightFactor"].toDouble())));
+            if(method=="hillshade")add("光照设置",QString("方位 %1°   ·   高度 %2°   ·   垂直夸张 %3 倍")
+                .arg(r["azimuth"].toDouble()).arg(r["altitude"].toDouble()).arg(r["exaggeration"].toDouble()));
+        }
         if(method=="quality") {
             auto mode=r.value("mode").toString();
             QString rule=mode=="scl"?"Sentinel-2 SCL，保留 4 / 5 / 6":mode=="landsat89"?"Landsat 8/9 QA_PIXEL，排除低六位标志":
@@ -226,8 +233,8 @@ void layerInfo(QWidget* parent,const Layer& l) {
         }
     auto* list=new QTableWidget;
     list->setEditTriggers(QAbstractItemView::NoEditTriggers);list->setAlternatingRowColors(true);
-    list->setColumnCount(4);
-    list->setHorizontalHeaderLabels(l.raster?QStringList{"波段","无数据值","乘数","偏移"}:QStringList{"字段名","类型","宽度","精度"});
+    list->setColumnCount(l.raster?5:4);
+    list->setHorizontalHeaderLabels(l.raster?QStringList{"波段","无数据值","乘数","偏移","单位"}:QStringList{"字段名","类型","宽度","精度"});
     list->setRowCount(l.raster?l.image.bands:int(l.data.fields.size()));
     list->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
     list->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -236,12 +243,12 @@ void layerInfo(QWidget* parent,const Layer& l) {
         if(l.raster) {
             auto nd=l.image.noData.value(i);
             values={l.image.bandNames.value(i),std::isfinite(nd)?decimal(nd):"未指定 / NaN",
-                    decimal(l.image.scales.value(i,1)),decimal(l.image.offsets.value(i))};
+                    decimal(l.image.scales.value(i,1)),decimal(l.image.offsets.value(i)),l.image.units.value(i)};
         }else {
             auto& f=l.data.fields[i];
             values={f.name,fieldName(f.type),QString::number(f.width),QString::number(f.precision)};
         }
-        for(int j=0;j<4;++j)list->setItem(i,j,new QTableWidgetItem(values[j]));
+        for(int j=0;j<list->columnCount();++j)list->setItem(i,j,new QTableWidgetItem(values[j]));
     }
     tabs->addTab(list,l.raster?"波段信息":"字段结构");
     if(!l.crs().isEmpty()) {

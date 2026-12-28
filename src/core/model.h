@@ -39,7 +39,7 @@ struct RasterInfo {
     int width = 0, height = 0, bands = 0;
     QRectF bounds;
     QString type;
-    QStringList bandNames,warnings;
+    QStringList bandNames,warnings,units;
     QString driver;
     double pixelWidth = 0, pixelHeight = 0;
     bool georeferenced = false;

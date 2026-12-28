@@ -3,6 +3,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSet>
+#include <QTemporaryDir>
+#include <QFileInfo>
+#include <optional>
 
 namespace mygis::raster_detail {
 namespace {
@@ -34,6 +37,8 @@ Dataset qualityFilter(GDALDataset& src,const QString& path,const RasterJob& job)
     RasterInput qa(job.otherPath,job.otherCrs);
     auto* flag=&getBand(*qa,job.otherBand);
     if(flag->GetColorInterpretation()==GCI_AlphaBand)fail("请选择场景分类或质量标志波段。");
+    std::optional<QTemporaryDir> scratch;
+    Dataset numeric;
     Dataset aligned;
     Grid grid(src);
     if(!gridEqual(src,*qa)) {
@@ -42,11 +47,16 @@ Dataset qualityFilter(GDALDataset& src,const QString& path,const RasterJob& job)
             fail("自动对齐需要两幅影像均有坐标系和像元定位。");
         if(grid.gt[2]!=0||grid.gt[4]!=0||grid.gt[1]<=0||grid.gt[5]>=0)
             fail("原图有旋转或轴向翻转。请先将它重投影为正北朝上。");
+        if(!(flag->GetMaskFlags()&(GMF_ALL_VALID|GMF_NODATA))) {
+            scratch.emplace(QFileInfo(path).absolutePath()+"/quality-XXXXXX");
+            if(!scratch->isValid())fail("无法创建质量掩膜的临时目录。");
+            numeric=numericCopy(*qa,job.otherBand,scratch->filePath("qa.tif"),false);
+        }
         QStringList args{"-of","VRT","-r","near","-t_srs",asWkt(*src.GetSpatialRef()),"-ot","Float64",
-                         "-srcband",QString::number(job.otherBand),"-dstnodata","nan","-et","0"};
+                         "-srcband",QString::number(numeric?1:job.otherBand),"-dstnodata","nan","-et","0"};
         args+=extentArgs(grid.bounds(src.GetRasterXSize(),src.GetRasterYSize()));
         args<<"-ts"<<QString::number(src.GetRasterXSize())<<QString::number(src.GetRasterYSize());
-        aligned=warp(*qa,{},args);
+        aligned=warp(numeric?*numeric:*qa,{},args);
         if(!gridEqual(src,*aligned))fail("对齐后的质量影像网格仍有差异。");
         flag=&getBand(*aligned,1);
     }

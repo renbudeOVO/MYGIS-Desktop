@@ -3,6 +3,8 @@
 #include "core/output.h"
 #include <ogrsf_frmts.h>
 #include <gdal_alg.h>
+#include <QTemporaryDir>
+#include "core/validation.h"
 
 namespace mygis {
 using namespace raster_detail;
@@ -155,8 +157,11 @@ void rasterize(const VectorData& data,const RasterInfo& reference,const QString&
 VectorData contours(const RasterInfo& info,int band,double interval) {
     if(!(interval>0 && std::isfinite(interval))) fail("等高距必须大于 0。");
     RasterInput src(info);
-    auto& b=getBand(*src,band);
     if (!Grid(*src).hasTransform) fail("请先为 DEM 定位。");
+    QTemporaryDir temp;
+    if(!temp.isValid())fail("无法创建临时目录。");
+    auto numeric=numericCopy(*src,band,temp.filePath("surface.tif"),true);
+    auto& b=getBand(*numeric,1);
     Dataset ds(GetGDALDriverManager()->GetDriverByName("MEM")->Create("",0,0,0,GDT_Unknown,nullptr));
     auto sr=parseCrs(info.crs);
     auto* dst=ds->CreateLayer("contours",&sr,wkbLineString,nullptr);
@@ -165,17 +170,20 @@ VectorData contours(const RasterInfo& info,int band,double interval) {
     int ok=0;
     double noData=b.GetNoDataValue(&ok);
     double range[2];
-    if (b.ComputeRasterMinMax(TRUE,range)==CE_None && (range[1]-range[0])/interval>100000)
+    if (b.ComputeRasterMinMax(FALSE,range)==CE_None && (range[1]-range[0])/interval>100000)
         fail("等高距太小。请增大间距或先裁剪分析区域。");
     check(GDALContourGenerate(&b,interval,0,0,nullptr,ok,noData,dst,-1,0,reportGdal,nullptr),"提取等高线失败。");
     VectorData result;
     result.crs=info.crs;
     result.fields.append({"elevation",OFTReal});
     result.geometryType=wkbLineString;
+    LayerBudget budget;
     dst->ResetReading();
     while (OGRFeatureUniquePtr row{dst->GetNextFeature()}) {
         progress();
-        result.features.append(Feature{owned(row->StealGeometry()),{row->GetFieldAsDouble(0)},row->GetFID()});
+        Feature f{owned(row->StealGeometry()),{row->GetFieldAsDouble(0)},row->GetFID()};
+        budget.add(f);
+        result.features.append(std::move(f));
     }
     if(result.features.isEmpty()) fail("未提取到等高线。请检查高程范围并减小等高距。");
     return result;

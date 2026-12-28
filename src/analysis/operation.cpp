@@ -89,6 +89,8 @@ OperationResult execute(const Project& p,const Operation& req) {
     result.details=layerSummary(out);
     if((op=="ndvi"||op=="ndwi"||op=="ndbi")&&out.image.analysis.value("outside").toInteger()>0)
         result.details+=QString(" · %1 个像元超出 −1 至 1，见图层详情").arg(out.image.analysis.value("outside").toInteger());
+    if(out.raster&&out.image.analysis["terrain"].toBool())
+        result.details+=" · "+crsId(out.image.crs)+(out.image.analysis["regridded"].toBool()?"（已自动转为米制网格）":"");
     if(op=="merge"&&!out.data.warnings.isEmpty())result.details+=" · "+out.data.warnings.first();
     if(op=="quality")result.details+=QString(" · 质量筛选通过 %1 个像元").arg(out.image.analysis.value("kept").toInteger());
     if(op=="pca"||op=="kmeans")result.details+=" · 详情中可查看分析报告";

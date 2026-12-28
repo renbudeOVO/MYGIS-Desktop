@@ -431,6 +431,10 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     win.close();
 }
 void verifyParameters(QWidget* host,Project project) {
+    ToolDialog shading(host,project,"hillshade");
+    plan("tool-shading","运行并添加");
+    CHECK(shading.exec()&&shading.request.raster.azimuth==315&&shading.request.raster.altitude==45);
+    CHECK(requireLayer(project,shading.request.first).image.bands==1);
     ToolDialog merge(host,project,"merge");
     auto* sources=need(merge.findChild<QListWidget*>("mergeLayers"));
     for(int i=0;i<sources->count();++i){
