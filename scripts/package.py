@@ -32,6 +32,8 @@ def copy_files(folder: Path):
     if set(paths).intersection(redist.CRT) != redist.CRT:
         raise RuntimeError("Re-evaluate VC143 dependencies before packaging")
     records, owners = metadata()
+    locked = {s.split("#")[1]: s.split("#")[0]
+              for s in (ROOT / "sdk-win-64.lock").read_text("utf-8").splitlines() if s.startswith("https://")}
     packages = {}
     for key, source in paths.items():
         target = app / plugins.get(source, source.name)
@@ -47,7 +49,9 @@ def copy_files(folder: Path):
             name = package_of(source, owners)
             if name == "MYGIS" and key == "mygis.exe":
                 continue
-            pkg = records[name]
+            pkg = dict(records[name])
+            # Offline SDK installations have file: URLs that are private to the build machine.
+            pkg["url"] = locked[pkg["sha256"]]
         if name not in packages:
             packages[name] = {k: pkg[k] for k in ("name", "version", "license", "url", "sha256")}
             packages[name]["files"] = []
