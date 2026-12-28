@@ -1,4 +1,5 @@
 #include "core/context.h"
+#include "core/validation.h"
 #include <gdal_priv.h>
 #include <ogr_spatialref.h>
 #include <QCoreApplication>
@@ -47,9 +48,12 @@ void initializeGis(const QString& runtimeDir) {
     CPLSetConfigOption("OGR_CT_FORCE_TRADITIONAL_GIS_ORDER","YES");
     CPLSetConfigOption("PROJ_NETWORK","OFF");
     CPLSetConfigOption("GDAL_VRT_ENABLE_PYTHON","NO");
+    CPLSetConfigOption("GDAL_VRT_ENABLE_RAWRASTERBAND","NO");
+    CPLSetConfigOption("OGR_SQLITE_LOAD_EXTENSIONS","");
     CPLSetConfigOption("GDAL_PAM_ENABLED","YES");
     CPLSetConfigOption("GDAL_DISABLE_READDIR_ON_OPEN","TRUE");
     GDALSetCacheMax64(256LL*1024*1024);
     GDALAllRegister();
+    constrainReaders();
 }
 }

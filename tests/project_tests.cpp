@@ -2,6 +2,11 @@
 #include "core/project.h"
 #include "core/vector_io.h"
 #include "raster_fixture.h"
+#include "core/validation.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLockFile>
+#include <cpl_string.h>
 
 using namespace fixture;
 using namespace mygis;
@@ -46,6 +51,51 @@ void run() {
     CHECK(loaded.layers[1].data.features[0].geom->Equals(b.data.features[0].geom.get()));
     CHECK(loaded.layers[2].rasterStyle.red==2 && loaded.layers[2].opacity==.52);
     CHECK(loaded.history==p.history);
+    QByteArray originalRevision;
+    auto windowOne=readProject(path,{},&originalRevision);
+    QByteArray secondRevision;
+    auto windowTwo=readProject(path,{},&secondRevision);
+    CHECK(originalRevision==secondRevision&&originalRevision==projectRevision(path));
+    windowOne.description="第一窗口的编辑";
+    auto newVersion=saveProject(windowOne,path,originalRevision);
+    CHECK(newVersion!=originalRevision&&projectRevision(path)==newVersion);
+    windowTwo.description="第二窗口的编辑";
+    bool conflict=false;
+    try{saveProject(windowTwo,path,secondRevision);}catch(const ProjectConflict&){conflict=true;}
+    CHECK(conflict&&readProject(path).description==windowOne.description);
+    FAILS(saveProject(windowTwo,path,QByteArray{}));
+    QLockFile competing(path+".mygis-lock");CHECK(competing.tryLock());
+    FAILS(saveProject(windowTwo,path,newVersion));competing.unlock();
+    auto copy=folder.filePath("另存工程.mygis");
+    auto copyRevision=saveProject(windowTwo,copy,QByteArray{});
+    CHECK(copyRevision==projectRevision(copy));
+    CHECK(readProject(copy).description==windowTwo.description);
+    CHECK(readProject(path).description==windowOne.description);
+    auto root=QJsonDocument::fromJson(read(copy)).object();
+    auto edits=root.value("layers").toArray()[1].toObject();
+    auto snapshot=edits["snapshot"].toObject();
+    auto feature=snapshot.value("features").toArray().at(0).toArray();
+    auto invalid=[&](QJsonArray wrong) {
+        auto records=snapshot;
+        records.insert("features",QJsonArray{QJsonValue(wrong)});
+        auto data=edits;data["snapshot"]=records;
+        auto test=root;test["layers"]=QJsonArray{data};
+        auto bad=folder.filePath("损坏.mygis");
+        write(bad,QJsonDocument(test).toJson());
+        FAILS(readProject(bad));
+    };
+    auto wrong=feature;wrong[0]="no number";invalid(wrong);
+    wrong=feature;wrong[1]="";auto fields=feature[2].toArray();fields[1]="wrong type";wrong[2]=fields;invalid(wrong);
+    wrong=feature;wrong[1]=QString::fromLatin1((QByteArray::fromBase64(feature[1].toString().toLatin1())+"tail").toBase64());invalid(wrong);
+    wrong=feature;wrong[1]="bad base64";invalid(wrong);
+    fields=feature[2].toArray();fields[4]="%%%";wrong=feature;wrong[2]=fields;invalid(wrong);
+    FAILS(requireLocalFileName("https://example.invalid/"));
+    FAILS(requireLocalFileName("//server/share"));
+    FAILS(requireLocalFileName("NUL"));
+    requireLocalFileName("E:/local/影像.vrt");
+    CHECK(!GetGDALDriverManager()->GetDriverByName("WMS"));
+    auto prefixes=VSIGetFileSystemsPrefixes();
+    CHECK(CSLFindString(prefixes,"/vsicurl/")==-1);CSLDestroy(prefixes);
     auto src=folder.filePath("街区,甲.gpkg"), other=folder.filePath("replaced.gpkg");
     CHECK(QFile::rename(src,other));FAILS(readProject(path));
     auto restored=readProject(path,{{src,other}});

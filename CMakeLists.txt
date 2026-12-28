@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/core/validation.cpp
   src/analysis/polygonize.cpp
   src/analysis/merge.cpp
   src/map/snap.cpp

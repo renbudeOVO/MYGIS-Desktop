@@ -1,4 +1,5 @@
 #include "core/vector_io.h"
+#include "core/validation.h"
 #include "core/table.h"
 #include <QStringDecoder>
 #include "core/context.h"
@@ -36,6 +37,7 @@ QString sibling(const QString& path, const QString& ext) {
 }
 
 Dataset open(const QString& path, const CPLStringList& opts = {}) {
+    requireLocalFileName(path);
     if (!QFileInfo(path).exists()) problem("找不到数据，请检查路径是否已移动。\n"+path);
     CPLErrorReset();
     Dataset ds(GDALDataset::Open(path.toUtf8(), GDAL_OF_VECTOR | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR,
@@ -331,6 +333,7 @@ VectorData readVector(const QString& path,const ReadOptions& options) {
             layer->SetIgnoredFields(ignored.List());
         }
     }
+    LayerBudget budget;
     const auto estimate=layer->GetFeatureCount(FALSE);
     if (estimate>0) data.features.reserve(std::min<GIntBig>(estimate,200000));
     CPLErrorReset();
@@ -341,6 +344,7 @@ VectorData readVector(const QString& path,const ReadOptions& options) {
         item.fid=f->GetFID();
         if (auto* raw=f->StealGeometry()) {
             item.geom=owned(raw);
+            validateCoordinates(item.geom);
             if (present(item.geom)) boundsOf(item.geom);
         }
         item.values.reserve(data.fields.size());
@@ -348,6 +352,7 @@ VectorData readVector(const QString& path,const ReadOptions& options) {
             if (dbf.uncertain.contains(i)) item.values.append(dbf.raw(item.fid,i));
             else item.values.append(valueOf(*f,i,data.fields[i]));
         }
+        budget.add(item);
         data.features.append(std::move(item));
     }
     if (CPLGetLastErrorType() >= CE_Failure) problem("读取要素失败，未载入不完整的图层。",true);

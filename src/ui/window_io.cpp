@@ -132,7 +132,7 @@ void MainWindow::newProject(bool sample) {
     Project next;
     auto dir=dataFolder()+"/练习数据/青屿湾-3";
     if(sample&&!tryTask(this,"准备练习地图",[&]{next=sampleProject(dir);}))return;
-    clearDraft();undo.clear();filename.clear();project=std::move(next);
+    clearDraft();undo.clear();filename.clear();savedRevision.clear();project=std::move(next);
     demo=sample;viewChanged=false;
     setMode(Mode::Explore);refresh(true);
     if(sample)hint("练习地图   ·   点击站点查看属性。首次添加自己的数据会自动新建工程。");
@@ -180,9 +180,10 @@ bool MainWindow::load(const QString& path,bool recovery) {
     if(!approveReplace())return false;
     Project next;
     PathMap replacements;
+    QByteArray revision;
     while(true) {
         try {
-            runTask(this,"打开工程",[&]{next=readProject(path,replacements);});
+            runTask(this,"打开工程",[&]{next=readProject(path,replacements,&revision);});
             break;
         }catch(const MissingSource& bad) {
             if(!confirm(this,"定位数据文件","工程引用的文件已移动或丢失。\n\n"+QDir::toNativeSeparators(bad.path)+"\n\n请选择原始文件的新位置。","定位文件"))return false;
@@ -200,6 +201,7 @@ bool MainWindow::load(const QString& path,bool recovery) {
     clearDraft();undo.clear();project=std::move(next);demo=false;
     const bool legacy=path.endsWith(".txt",Qt::CaseInsensitive);
     filename=recovery||legacy?QString{}:QFileInfo(path).absoluteFilePath();
+    savedRevision=filename.isEmpty()?QByteArray():revision;
     if(!recovery)recordRecent(path);
     else recoveredFrom=path;
     if(recovery||legacy||!replacements.isEmpty()||!project.sourceWarnings.isEmpty())undo.resetClean();
@@ -221,11 +223,31 @@ bool MainWindow::save(bool as) {
         }
         target=path;
     }
+    if(!recoveryFile.isEmpty()&&QFileInfo(target).absoluteDir()==QFileInfo(recoveryFile).absoluteDir()){
+        warn(this,"这里是自动恢复专用目录。请选择工作文件夹保存工程。");
+        return false;
+    }
+    bool current=!filename.isEmpty()&&QDir::cleanPath(QFileInfo(target).absoluteFilePath()).compare(
+        QDir::cleanPath(QFileInfo(filename).absoluteFilePath()),Qt::CaseInsensitive)==0;
+    QByteArray expected=savedRevision;
+    if(!current&&!tryTask(this,"核对保存位置",[&]{expected=projectRevision(target);}))return false;
     const auto snapshot=project;
     const auto changed=changedFiles(snapshot);
     if(!changed.isEmpty()&&!confirm(this,"引用的数据有变化",changed.mid(0,8).join("\n")+
         "\n\n工程仍将引用外部文件。若要保留当前矢量内容，请取消并在工程菜单中选择「打包工程与数据」。","保留外部引用"))return false;
-    if(!tryTask(this,"保存工程",[&]{saveProject(snapshot,target);}))return false;
+    try{
+        QByteArray revision;
+        runTask(this,"保存工程",[&]{revision=saveProject(snapshot,target,expected);});
+        savedRevision=revision;
+    }catch(const ProjectConflict&){
+        if(as){
+            warn(this,"该工程已在别处改动。请选择一个新的文件名，磁盘上的版本已保留。","工程有其他版本");
+            return false;
+        }
+        if(confirm(this,"工程有其他版本","此工程自打开以来已被其他窗口修改、移动或删除。原文件和当前编辑均已保留。要把当前工作另存一份吗？","另存为"))return save(true);
+        return false;
+    }catch(const Cancelled&){return false;}
+    catch(const std::exception& ex){warn(this,QString::fromUtf8(ex.what()));return false;}
     filename=target;recordRecent(filename);
     undo.setClean();demo=false;viewChanged=false;clearDraft();updateTitle();
     notify("工程已保存。外部图层仍引用原文件，请一并保留。");
@@ -299,7 +321,8 @@ void MainWindow::autosaveDraft() {
 void MainWindow::recoverIfNeeded() {
     if(recoveryFile.isEmpty())return;
     auto dir=QFileInfo(recoveryFile).absoluteDir();
-    for(const auto& f:dir.entryInfoList({"*.mygis"},QDir::Files,QDir::Time)) {
+    for(const auto& f:dir.entryInfoList({"*.mygis"},QDir::Files|QDir::NoSymLinks,QDir::Time)) {
+        if(QUuid(f.completeBaseName()).isNull())continue;
         auto path=f.absoluteFilePath();
         QLockFile check(path+".lock");check.setStaleLockTime(0);
         if(path==recoveryFile || !check.tryLock())continue;

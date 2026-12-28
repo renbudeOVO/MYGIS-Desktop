@@ -29,6 +29,7 @@ class MainWindow final: public QMainWindow {
     friend class HistoryCommand;
     Project project;
     QString filename;
+    QByteArray savedRevision;
     bool demo=false;
     bool viewChanged=false;
     QString recoveryFile;

@@ -468,6 +468,31 @@ void verifyParameters(QWidget* host,Project project) {
     CHECK(a->currentIndex()==1 && out->text()=="D:/test/自定.tif");
     CHECK(fb->value()==1 && fa->value()==.023);
 }
+void checkConcurrentEdits(const QDir& folder){
+    Project base;
+    Layer stops;stops.name="车站";stops.data=points();stops.data.geometryType=wkbPoint;stops.embedded=true;
+    base.layers={stops};base.crs=stops.crs();base.active=stops.id;
+    auto file=folder.filePath("车站工程.mygis");saveProject(base,file);
+    MainWindow first,second;
+    first.show();first.start({file},false);
+    second.show();second.start({file},false);
+    wait(first.map());wait(second.map());
+    auto* firstLayers=need(first.findChild<LayersPane*>());
+    auto* secondLayers=need(second.findChild<LayersPane*>());
+    firstLayers->command("duplicate");
+    firstLayers->command("save");
+    CHECK(readProject(file).layers.size()==2);auto saved=read(file);
+    secondLayers->command("duplicate");
+    secondLayers->command("duplicate");
+    QTimer::singleShot(120,qApp,[]{
+        auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if(!box||!box->windowTitle().contains("其他版本")){failure="missing project conflict";return;}
+        capture(box,"version-conflict");box->reject();
+    });
+    secondLayers->command("save");
+    CHECK(failure.isEmpty()&&read(file)==saved&&second.state().layers.size()==3);
+    secondLayers->command("undo");secondLayers->command("undo");second.close();first.close();
+}
 void run(QApplication& app) {
     QTemporaryDir temp;CHECK(temp.isValid());
     QStandardPaths::setTestModeEnabled(true);QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -485,6 +510,7 @@ void run(QApplication& app) {
             }
         }
     });watchdog.start(150);
+    checkConcurrentEdits(QDir(temp.path()));
     auto project=sampleProject(temp.path());auto filename=temp.filePath("青屿湾 · 练习地图.mygis");
     saveProject(project,filename);
     MainWindow window;checkMainWindow(window,filename);
