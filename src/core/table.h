@@ -11,6 +11,7 @@ struct TableMapping {
     int x=-1,y=-1,wkt=-1;
     bool inferNumbers=true;
 };
+void inferTableNumbers(VectorData& rows,int skip=-1);
 bool isTable(const QString& path);
 VectorData tableRows(const QString& path,const TableRead& read,int limit=0);
 TableMapping suggestedMapping(const VectorData& data);

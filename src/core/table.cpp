@@ -56,6 +56,13 @@ Geometry decodeWkt(QString input) {
 }
 }
 
+void inferTableNumbers(VectorData& rows,int skip) {
+    for(int i=0;i<rows.fields.size();++i) {
+        progress(.85+.14*i/rows.fields.size(),"识别数值列");
+        if(i!=skip&&rows.fields[i].type==OFTString)inferColumn(rows,i);
+    }
+}
+
 bool isTable(const QString& path) {
     return QStringList{"csv","tsv","xlsx","ods"}.contains(QFileInfo(path).suffix().toLower());
 }
@@ -103,12 +110,7 @@ VectorData locateRows(VectorData rows,const TableMapping& map) {
     }
     if(rows.features.isEmpty())problem("表中没有可读记录。");
     if(bad==rows.features.size())problem("所有记录都无法定位。"+firstIssue);
-    if(map.inferNumbers) {
-        for(int i=0;i<rows.fields.size();++i) {
-            progress(.85+.14*i/rows.fields.size(),"识别数值列");
-            if(i!=map.wkt)inferColumn(rows,i);
-        }
-    }
+    if(map.inferNumbers)inferTableNumbers(rows,map.wkt);
     if(bad>0) {
         auto field=uniqueField(rows.fields,"定位提示");
         rows.fields.append({field,OFTString});

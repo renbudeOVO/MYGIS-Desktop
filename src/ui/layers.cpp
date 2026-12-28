@@ -169,6 +169,7 @@ void LayersPane::filterItems() {
 }
 void LayersPane::refresh() {
     updating=true;
+    auto previous=list->currentItem()?list->currentItem()->data(Id).toUuid():QUuid{};
     const int scroll=list->verticalScrollBar()->value();
     list->clear();count->setText(QString::number(project.layers.size()));
     for(const auto& l:project.layers) {
@@ -186,6 +187,13 @@ void LayersPane::refresh() {
     updating=false;
     syncSelection();
     list->verticalScrollBar()->setValue(scroll);
+    if(previous!=project.active)revealActive();
+}
+void LayersPane::revealActive() {
+    QTimer::singleShot(0,this,[this]{
+        const auto* item=list->currentItem();
+        if(item&&!item->isHidden())list->scrollToItem(item,QAbstractItemView::EnsureVisible);
+    });
 }
 void LayersPane::syncSelection() {
     updating=true;

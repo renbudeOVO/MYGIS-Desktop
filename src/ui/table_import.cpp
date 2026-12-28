@@ -17,14 +17,16 @@
 #include <QTableWidget>
 
 namespace mygis {
-Layer importTable(QWidget* host,const Project& project,const QString& file) {
+Layer importTable(QWidget* host,const Project& project,const QString& file,bool* matchInfer) {
+    const bool lookup=matchInfer!=nullptr;
     auto ext=QFileInfo(file).suffix().toLower();
     bool workbook=ext=="xlsx"||ext=="ods";
     QDialog dialog(host);
-    dialog.setWindowTitle("表格定位 · MYGIS");
+    const QString title=lookup?"读取连接表":"表格定位";
+    dialog.setWindowTitle(title+" · MYGIS");
     auto* layout=column(&dialog,18,11);
     auto* head=row();
-    head->addWidget(glyph("table","#087a6d",22));head->addWidget(text("表格定位","title"));head->addStretch();
+    head->addWidget(glyph("table","#087a6d",22));head->addWidget(text(title,"title"));head->addStretch();
     head->addWidget(text(dialog.fontMetrics().elidedText(QFileInfo(file).fileName(),Qt::ElideMiddle,350),"muted"));
     layout->addLayout(head);
     auto* line=row();layout->addLayout(line);
@@ -66,13 +68,15 @@ Layer importTable(QWidget* host,const Project& project,const QString& file) {
     pair->addWidget(text("纬度 / Y"));pair->addWidget(y,1);
     form->addRow("坐标列",coord);form->addRow("几何列",wkt);
     auto* crs=spatialReferences(project);
-    form->addRow("原始坐标系",withReferenceSearch(crs));
+    auto* reference=withReferenceSearch(crs);
+    form->addRow("原始坐标系",reference);
+    if(lookup) {form->setRowVisible(mode,false);form->setRowVisible(reference,false);}
     auto* numbers=new QCheckBox("自动识别数值列，保留带前导零的编号");numbers->setChecked(true);
     form->addRow({},numbers);
-    layout->addWidget(text("请按数据说明确认坐标系。未能定位的记录保留在属性表。导入的副本随工程保存，原表不会被改写。","muted",true));
-    auto* foot=row();foot->addStretch();auto* no=button("取消");auto* ok=button("添加到地图","plus","primary");
+    layout->addWidget(text(lookup?"连接表不需要坐标列。请核对标题行、编码和编号格式。匹配字段会按原始文本读取。":"请按数据说明确认坐标系。未能定位的记录保留在属性表。导入的副本随工程保存，原表不会被改写。","muted",true));
+    auto* foot=row();foot->addStretch();auto* no=button("取消");auto* ok=button(lookup?"用作连接表":"添加到地图","plus","primary");
     foot->addWidget(no);foot->addWidget(ok);layout->addLayout(foot);
-    auto formatChanged=[&]{form->setRowVisible(coord,mode->currentIndex()==0);form->setRowVisible(wkt,mode->currentIndex()!=0);};
+    auto formatChanged=[&]{form->setRowVisible(coord,!lookup&&mode->currentIndex()==0);form->setRowVisible(wkt,!lookup&&mode->currentIndex()!=0);};
     QObject::connect(mode,&QComboBox::currentIndexChanged,&dialog,formatChanged);
     auto settings=[&]{return TableRead{sheet->currentText(),encoding->currentText(),delimiter->currentData().toString(),header->isChecked()};};
     auto update=[&] {
@@ -97,7 +101,7 @@ Layer importTable(QWidget* host,const Project& project,const QString& file) {
             x->setCurrentIndex(map.x);y->setCurrentIndex(map.y);wkt->setCurrentIndex(map.wkt);
             for(auto* input:{x,y,wkt})input->setPlaceholderText("请选择字段");
             note->setText(QString("预览 %1 条记录，%2 列。%3").arg(rows.features.size()).arg(labels.size())
-                .arg(map.wkt>=0|| (map.x>=0&&map.y>=0)?"已按字段名匹配，请核对下方设置。":"请选择坐标列或 WKT 列。"));
+                .arg(lookup?QString():map.wkt>=0|| (map.x>=0&&map.y>=0)?"已按字段名匹配，请核对下方设置。":"请选择坐标列或 WKT 列。"));
             ok->setEnabled(!rows.features.isEmpty());
         }catch(const Cancelled&){note->setText("已取消读取。");}
         catch(const std::exception& ex){note->setText(QString::fromUtf8(ex.what()).left(210));}
@@ -111,14 +115,16 @@ Layer importTable(QWidget* host,const Project& project,const QString& file) {
             TableMapping mapping;mapping.inferNumbers=numbers->isChecked();
             if(mode->currentIndex()==1)mapping.wkt=wkt->currentIndex();
             else {mapping.x=x->currentIndex();mapping.y=y->currentIndex();}
-            mapping.crs=targetReference(crs);
+            if(!lookup)mapping.crs=targetReference(crs);
             auto opts=settings();
-            if(!tryTask(&dialog,"定位表格记录",[&] {
-                layer.data=locateRows(tableRows(file,opts),mapping);
+            if(!tryTask(&dialog,lookup?"读取连接表":"定位表格记录",[&] {
+                layer.data=tableRows(file,opts);
+                if(!lookup)layer.data=locateRows(std::move(layer.data),mapping);
+                else *matchInfer=mapping.inferNumbers;
             }))return;
             layer.name=QFileInfo(file).completeBaseName()+(workbook?" · "+opts.sheet:"");
             layer.embedded=true;
-            checkCompatible(project,layer);
+            if(!lookup)checkCompatible(project,layer);
             dialog.accept();
         });
     });

@@ -30,6 +30,7 @@ class AttributePane final:public QFrame {
 public:
     AttributePane();
     void setLayer(const Layer* active);
+    void showLastColumn();
 signals:
     void closePane();
     void mark(QUuid id,QVector<int> rows);

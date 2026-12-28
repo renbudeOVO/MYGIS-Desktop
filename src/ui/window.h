@@ -122,6 +122,7 @@ class MainWindow final: public QMainWindow {
     void deleteSelection();
     void editField(QUuid layer,int row,int col,QVariant value);
     void addField();
+    void attributeTool(const QString& id);
     void zoomSelection();
 
 protected:

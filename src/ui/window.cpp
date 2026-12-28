@@ -472,6 +472,7 @@ void MainWindow::tableToggle(bool force) {
     table->setLayer(active());table->show();
     int h=qBound(170,vertical->height()/3,285);
     vertical->setSizes({vertical->height()-h,h});
+    layers->revealActive();
 }
 void MainWindow::command(const QString& action) {
     guard(this,[&] {
@@ -505,6 +506,7 @@ void MainWindow::command(const QString& action) {
         if(action=="append"){beginDraw(Mode::Explore);return;}
         if(action=="vertex"){beginDraw(Mode::Vertex);return;}
         if(action=="delete"){deleteSelection();return;}
+        if(action=="calc"||action=="summary"||action=="match"){attributeTool(action);return;}
         if(action=="addField"){addField();return;}
         if(action=="clear"){select(project.active,{});return;}
         if(action=="zoomSelection"){zoomSelection();return;}

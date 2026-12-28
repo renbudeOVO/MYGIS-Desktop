@@ -22,6 +22,7 @@ public:
     explicit LayersPane(Project& project);
     void refresh();
     void syncSelection();
+    void revealActive();
 signals:
     void command(QString action);
     void activate(QUuid id);

@@ -178,6 +178,41 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     layerList->command("undo");wait(map);
     auto blocks=std::find_if(win.state().layers.cbegin(),win.state().layers.cend(),[](const Layer& layer){return layer.name=="城市地块";});
     CHECK(blocks!=win.state().layers.cend());layerList->activate(blocks->id);
+    plan("field-calculator","计算并添加",270);tools->open("calc");wait(map);
+    CHECK(failure.isEmpty() && selectedLayer(win).data.fields.size()==5);
+    CHECK(selectedLayer(win).data.fields.last().name.startsWith("人口密度"));
+    CHECK(selectedLayer(win).data.features.first().values.last().isValid());
+    capture(&win,"result-calculator");
+    QTimer::singleShot(120,qApp,[]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="missing summary";return;}
+        try {
+            need(dialog->findChild<QComboBox*>("sourceField"))->setCurrentText("绿地率");
+            need(dialog->findChild<QComboBox*>("groupField"))->setCurrentText("用地");
+            capture(dialog,"field-summary");
+            plan("result-summary","关闭",330);
+            click(dialog,"查看统计");dialog->reject();
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    tools->open("summary");CHECK(failure.isEmpty());
+    layerList->command("undo");wait(map);CHECK(selectedLayer(win).data.fields.size()==4);
+    QTimer::singleShot(110,qApp,[]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="missing field join";return;}
+        try {
+            need(dialog->findChild<QComboBox*>("lookupTable"))->setCurrentText("城市地块");
+            capture(dialog,"field-match");
+            plan("result-match","添加连接字段",310);
+            click(dialog,"核对匹配");
+            if(dialog->isVisible())dialog->reject();
+        }catch(const std::exception& e){failure=e.what();dialog->reject();}
+    });
+    tools->open("match");wait(map);
+    CHECK(failure.isEmpty()&&selectedLayer(win).data.fields.size()==7);
+    CHECK(selectedLayer(win).data.features[3].values[1]==selectedLayer(win).data.features[3].values[4]);
+    layerList->command("undo");wait(map);
+    CHECK(selectedLayer(win).data.fields.size()==4);
+    if(table->isVisible())click(&win,"属性表");
     plan("style-vector",{},450);layerList->command("style");
     plan("help");layerList->command("help");
     plan("print",{},680);layerList->command("layout");
@@ -319,8 +354,13 @@ void run(QApplication& app) {
     auto imported=importTable(&window,project,points);
     CHECK(failure.isEmpty()&&imported.embedded&&imported.data.warnings.size()==1);
     CHECK(imported.data.features[0].values[0].toString()=="0001");
+    bool doInfer=false;
+    plan("table-link","用作连接表");
+    auto source=importTable(&window,project,points,&doInfer);
+    CHECK(doInfer && source.data.features.size()==3 && !source.data.features[0].geom);
     verifyParameters(&window,project);
     for(auto& item:catalog()) {
+        if(item.id=="calc"||item.id=="match"||item.id=="summary")continue;
         if(item.id=="stats"||item.id=="batch"||item.id=="route"||item.id=="coordinates")continue;
         ToolDialog dialog(&window,project,item.id);
         CHECK(!dialog.windowTitle().isEmpty()&&byText(&dialog,"运行并添加"));

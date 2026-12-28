@@ -68,7 +68,7 @@ int selfTest(QApplication& app,const QString& report) {
         if(count!=553)problem("服务距离自检不符。");
         QVector<QPointF> points;
         for(const auto& f:stops.data.features) {
-            auto pt=f.geom->toPoint();points.append({pt->getX(),pt->getY()});
+            auto station=f.geom->toPoint();points.append({station->getX(),station->getY()});
         }
         auto path=shortestPath(get("城市道路").data,points,p.crs);
         status["routeMeters"]=path.meters;

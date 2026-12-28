@@ -13,6 +13,7 @@
 #include <QShortcut>
 #include <QTimer>
 #include <QDate>
+#include <QLocale>
 #include <ogr_feature.h>
 #include <cmath>
 #include <functional>
@@ -24,7 +25,7 @@ bool numeric(OGRFieldType type) {
 }
 QString display(const QVariant& value) {
     if(value.isNull())return {};
-    if(value.typeId()==QMetaType::Double)return QString::number(value.toDouble(),'g',16);
+    if(value.typeId()==QMetaType::Double)return QString::number(value.toDouble(),'g',QLocale::FloatingPointShortest);
     if(value.typeId()==QMetaType::QByteArray)return QString("二进制 · %1 字节").arg(value.toByteArray().size());
     return value.toString();
 }
@@ -88,6 +89,8 @@ public:
         const auto& field=layer.data.fields.at(idx.column()-1);
         const auto& v=layer.data.features.at(idx.row()).values.value(idx.column()-1);
         if(role==Qt::UserRole)return v;
+        if(role==Qt::DisplayRole&&v.typeId()==QMetaType::Double&&!v.isNull())
+            return QString::number(v.toDouble(),'g',10);
         if(role==Qt::DisplayRole)return v.isNull()?QString("空值"):display(v);
         if(role==Qt::EditRole || role==Qt::ToolTipRole)return display(v);
         if(role==Qt::ForegroundRole && v.isNull())return QColor("#a1b2b6");
@@ -196,6 +199,9 @@ AttributePane::AttributePane() {
     add("zoom","定位到所选要素  Ctrl+J","zoomSelection");
     add("minus","清除选择","clear");
     add("plus","新建字段","addField");
+    add("formula","字段计算器","calc");
+    add("table","按字段连接表格","match");
+    add("stats","分组统计","summary");
     add("export","导出图层或所选记录","export");
     auto* close=tool("remove",{},"收起属性表");bar->addWidget(close);
     body->addLayout(bar);
@@ -214,7 +220,7 @@ AttributePane::AttributePane() {
     body->addWidget(view,1);
     auto* foot=row();foot->setContentsMargins(13,3,12,4);
     summary=text({},"muted");foot->addWidget(summary,1);
-    foot->addWidget(text("双击编辑，原文件保持不变   ·   Ctrl+C 复制","muted"));
+    foot->addWidget(text("悬停看完整数值   ·   双击编辑   ·   Ctrl+C 复制","muted"));
     body->addLayout(foot);
     connect(view->selectionModel(),&QItemSelectionModel::selectionChanged,this,[this]{
         if(syncing)return;
@@ -299,4 +305,9 @@ void AttributePane::sync() {
     if(indices.size()==1)view->scrollTo(proxy->index(indices.first(),0),QAbstractItemView::EnsureVisible);
     updateSummary();syncing=false;
 }
+}
+
+void mygis::AttributePane::showLastColumn() {
+    if(proxy->columnCount()>0&&proxy->rowCount()>0)
+        view->scrollTo(proxy->index(0,proxy->columnCount()-1),QAbstractItemView::PositionAtCenter);
 }
