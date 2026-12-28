@@ -30,7 +30,7 @@ void run() {
     b.data.fields.append({"raw",OFTBinary});
     b.data.features.first().values.append(QByteArray("A\0B",3));
     a.symbol.labelField=0;a.symbol.pointSize=13;
-    c.opacity=.52;c.rasterStyle.mode="pseudo";c.rasterStyle.red=2;
+    c.opacity=.52;c.rasterStyle.mode="pseudo";c.rasterStyle.red=2;c.rasterStyle.ramp="thermal";c.rasterStyle.hideZero=true;c.rasterStyle.reversed=true;
     p.layers={a,b,c};p.active=b.id;p.crs=a.crs();
     p.view={114.1,30.1,.3,.2};
     p.history={"test","demo"};
@@ -49,6 +49,7 @@ void run() {
     CHECK(loaded.layers[1].data.features[0].values[1].toLongLong()==9007199254740993LL);
     CHECK(loaded.layers[1].data.features[0].values[4].toByteArray()==QByteArray("A\0B",3));
     CHECK(loaded.layers[1].data.features[0].geom->Equals(b.data.features[0].geom.get()));
+    CHECK(loaded.layers[2].rasterStyle.ramp=="thermal"&&loaded.layers[2].rasterStyle.hideZero&&loaded.layers[2].rasterStyle.reversed);
     CHECK(loaded.layers[2].rasterStyle.red==2 && loaded.layers[2].opacity==.52);
     CHECK(loaded.history==p.history);
     QByteArray originalRevision;

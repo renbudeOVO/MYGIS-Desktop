@@ -128,6 +128,19 @@ void run() {
     auto scaled=make(both,j);
     verify(scaled);
     CHECK(std::isnan(sampleRaster(scaled,{500035.5,50.25}).first()));
+    RasterStyle stretch;stretch.mode="pseudo";stretch.ramp="forest";
+    auto map=renderRaster(both,stretch,both.crs,both.bounds,{4,3});
+    CHECK(qAlpha(map.pixel(0,0))==255);
+    CHECK(qAlpha(map.pixel(1,0))==0);
+    CHECK(qAlpha(map.pixel(3,2))==0);
+    stretch.hideZero=true;
+    CHECK(qAlpha(renderRaster(both,stretch,both.crs,both.bounds,{4,3}).pixel(0,0))==0);
+    for(const auto& pair:rasterRamps()){
+        auto direct=colorTable(pair.first);
+        auto reversed=colorTable(pair.first,true);
+        CHECK(direct.size()==256&&direct[0]==reversed[255]&&direct[57]==reversed[198]);
+        if(pair.first=="cyclic") CHECK(direct[0]==direct[255]);
+    }
     j.resolution=0.000001;
     FAILS(make(a,j));
     j=RasterJob{};j.op="clip";j.extent=rotated.bounds;

@@ -18,6 +18,7 @@
 #include <ogr_spatialref.h>
 
 #include <QCache>
+#include <QMap>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -213,14 +214,6 @@ Stretch displayStretch(const QString& path, Band& band, bool equalize, const Ras
     return s;
 }
 
-QRgb pseudoColor(int value, int alpha) {
-    constexpr QRgb ramp[] = {0xff332288, 0xff236ab0, 0xff1fa588, 0xffa8d768, 0xffffe86c};
-    const int step = std::min(3, value / 64), pos = value - step * 64;
-    const QRgb a = ramp[step], b = ramp[step + 1];
-    auto blend = [pos](int x, int y) { return (x * (64 - pos) + y * pos) / 64; };
-    return qRgba(blend(qRed(a), qRed(b)), blend(qGreen(a), qGreen(b)),
-                 blend(qBlue(a), qBlue(b)), alpha);
-}
 
 
 bool gridEqual(GDALDataset& a,GDALDataset& b) {
@@ -354,6 +347,34 @@ QVector<double> sampleRaster(const RasterInfo& info,const QPointF& p) {
     return atPoint(*ds,Grid(*ds),p);
 }
 
+QVector<QPair<QString,QString>> rasterRamps(){
+    return {{"marine","深海到浅滩"},{"land","分层设色 · 高程"},{"forest","植被 · 棕到绿"},
+            {"thermal","热力 · 橙红"},{"ink","蓝白红 · 差异"},{"cyclic","坡向 · 环形"},{"water","水深 · 蓝"}};
+}
+
+QVector<QRgb> colorTable(const QString& name,bool reverse){
+    static const QMap<QString,QVector<QRgb>> stops{
+        {"marine",{0xff332288,0xff236ab0,0xff1fa588,0xffa8d768,0xffffe86c}},
+        {"land",{0xff194935,0xff538458,0xffa4b476,0xffead99b,0xffbe8653,0xff91654c,0xffb3a6a1,0xfff9fafb}},
+        {"forest",{0xff78431d,0xffcca36f,0xfff4ebcf,0xffc1dc8c,0xff529351,0xff004d34}},
+        {"thermal",{0xfffff5bd,0xffffd076,0xffff8a3a,0xfff4492d,0xffc71740,0xff650f47}},
+        {"ink",{0xff264574,0xff4298c1,0xffbadde5,0xfffaf8ee,0xfff4c196,0xffe16a49,0xffa21d36}},
+        {"cyclic",{0xffbf3848,0xffea9040,0xfff6db73,0xff7fbe5b,0xff1d9d9c,0xff3979c4,0xff6d55a6,0xffad568e,0xffbf3848}},
+        {"water",{0xffe4f8f6,0xff86d9e5,0xff3da5d0,0xff316cb0,0xff1b376f,0xff191542}}
+    };
+    const auto ramp=stops.value(name,stops.value("marine"));
+    QVector<QRgb> colors(256);
+    const int intervals=int(ramp.size())-1;
+    for(int v=0;v<256;++v) {
+        const int index=std::min(intervals-1,v*intervals/255);
+        const auto a=ramp[index],b=ramp[index+1];
+        const int pos=v*intervals-index*255;
+        auto blend=[pos](int x,int y){return (x*(255-pos)+y*pos+127)/255;};
+        colors[reverse?255-v:v]=qRgb(blend(qRed(a),qRed(b)),blend(qGreen(a),qGreen(b)),blend(qBlue(a),qBlue(b)));
+    }
+    return colors;
+}
+
 RasterLegend rasterLegend(const RasterInfo& info,const RasterStyle& style) {
     RasterLegend key;
     bool rgb=style.mode=="rgb"||((style.mode.isEmpty()||style.mode=="auto")&&info.bands>=3);
@@ -385,10 +406,15 @@ RasterLegend rasterLegend(const RasterInfo& info,const RasterStyle& style) {
     auto stretch=displayStretch(info.path,channel,eq,style);
     auto fmt=[](double x){return QString::number(x,'g',5);};
     key.caption=fmt(stretch.low)+"  –  "+fmt(stretch.high);
+    const auto unit=info.units.value(style.red-1);
+    if(!unit.isEmpty()&&info.scales.value(style.red-1,1)==1&&info.offsets.value(style.red-1)==0)
+        key.caption+=" "+(unit=="degree"?QString("°"):unit);
     if(eq)key.caption+="  均衡";
+    if(style.hideZero)key.caption+="  零值透明";
+    const auto ramp=colorTable(style.ramp,style.reversed);
     for(int i=0;i<=16;++i) {
         int c=int(255*std::pow(i/16.,1/style.gamma)+.5);
-        key.ramp<<QColor::fromRgb(style.mode=="pseudo"?pseudoColor(c,255):qRgb(c,c,c));
+        key.ramp<<QColor::fromRgb(style.mode=="pseudo"?ramp[c]:qRgb(c,c,c));
     }
     return key;
 }
@@ -424,10 +450,15 @@ QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QStr
         if (getBand(src,i).GetColorInterpretation()==GCI_AlphaBand) alphaBand=i;
     if (alphaBand && std::find(ids.begin(),ids.begin()+channelCount,alphaBand)==ids.begin()+channelCount)
         request << "-b" << QString::number(alphaBand);
+    const auto flags=getBand(src,ids[0]).GetMaskFlags();
+    const bool maskAlpha=!alphaBand&&!(flags&(GMF_ALPHA|GMF_NODATA|GMF_ALL_VALID));
+    if(maskAlpha)request<<"-b"<<QString("mask,%1").arg(ids[0])<<"-mask"<<"none";
     auto selected=translate(src,{},request);
     QStringList args{"-of","VRT","-ts",QString::number(size.width()),QString::number(size.height()),
                      "-ot","Float64","-r",style.smooth && !table && !info.categorical?"bilinear":"near",
                      "-dstalpha","-wo","DST_ALPHA_MAX=255","-wo","UNIFIED_SRC_NODATA=PARTIAL"};
+    if(maskAlpha)args<<"-srcalpha"<<"-wo"<<"SRC_ALPHA_MAX=255";
+    const auto palette=style.mode=="pseudo"?colorTable(style.ramp,style.reversed):QVector<QRgb>{};
     args += extentArgs(view);
     if (!info.crs.isEmpty()) {
         args << "-s_srs" << asWkt(parseCrs(info.crs)) << "-t_srs" << asWkt(parseCrs(mapCrs));
@@ -449,7 +480,7 @@ QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QStr
                 int k=row*w+x;
                 if (!(alpha[k]>0)) continue;
                 int a=int(std::min(alpha[k],255.));
-                if (!std::isfinite(v[0][k])) continue;
+                if (!std::isfinite(v[0][k])||(!rgb&&style.hideZero&&v[0][k]==0)) continue;
                 if(table) { dst[x]=tableColor(table,v[0][k],a);continue; }
                 int colors[3]{};
                 bool valid=true;
@@ -460,7 +491,7 @@ QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QStr
                 }
                 if(!valid) continue;
                 if(rgb) dst[x]=qRgba(colors[0],colors[1],colors[2],a);
-                else if(style.mode=="pseudo") dst[x]=pseudoColor(colors[0],a);
+                else if(style.mode=="pseudo") dst[x]=(palette[colors[0]]&0x00ffffffu)|(unsigned(a)<<24);
                 else dst[x]=qRgba(colors[0],colors[0],colors[0],a);
             }
         }

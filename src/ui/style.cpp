@@ -40,7 +40,8 @@ class Style final:public QDialog {
     QDoubleSpinBox *opacity=nullptr,*outline=nullptr,*radius=nullptr,*fill=nullptr,*low=nullptr,*high=nullptr,*gamma=nullptr;
     QComboBox *label=nullptr,*method=nullptr,*field=nullptr,*palette=nullptr,*mode=nullptr,*stretch=nullptr;
     QComboBox *bands[3]{};
-    QCheckBox *reverse=nullptr,*smooth=nullptr;
+    QCheckBox *reverse=nullptr,*smooth=nullptr,*hideZero=nullptr;
+    QFormLayout *colorRows=nullptr;
     QSpinBox* classes=nullptr;
     QListWidget* legend=nullptr;
     QPushButton* color=nullptr;
@@ -133,6 +134,20 @@ class Style final:public QDialog {
             choose(bands[i],i==0?s.red:i==1?s.green:s.blue);
             form->addRow(QStringList{"主波段 / 红","绿通道","蓝通道"}[i],bands[i]);
         }
+        colorRows=form;
+        palette=combo();palette->setObjectName("rasterRamp");
+        palette->setIconSize({70,16});
+        for(const auto& [id,title]:rasterRamps()) {
+            const auto colors=colorTable(id);
+            QImage swatch(256,16,QImage::Format_RGB32);
+            for(int y=0;y<16;++y)std::copy(colors.cbegin(),colors.cend(),reinterpret_cast<QRgb*>(swatch.scanLine(y)));
+            palette->addItem(QIcon(QPixmap::fromImage(swatch.scaled(70,16))),title,id);
+        }
+        choose(palette,s.ramp);form->addRow("连续色带",palette);
+        reverse=new QCheckBox("反转色带");reverse->setChecked(s.reversed);form->addRow({},reverse);
+        hideZero=new QCheckBox("零值显示为透明");hideZero->setChecked(s.hideZero);form->addRow({},hideZero);
+        connect(reverse,&QCheckBox::toggled,this,&Style::schedule);
+        connect(hideZero,&QCheckBox::toggled,this,&Style::schedule);
         section("对比度与细节");
         stretch=combo();stretch->addItem("自动","auto");stretch->addItem("去除两端各 2%","percent");
         stretch->addItem("样本最小值到最大值","range");stretch->addItem("自定义范围","manual");choose(stretch,s.stretch);
@@ -150,6 +165,7 @@ class Style final:public QDialog {
             auto& s=l.rasterStyle;
             s.mode=mode->currentData().toString();s.stretch=stretch->currentData().toString();
             s.red=bands[0]->currentData().toInt();s.green=bands[1]->currentData().toInt();s.blue=bands[2]->currentData().toInt();
+            s.ramp=palette->currentData().toString();s.reversed=reverse->isChecked();s.hideZero=hideZero->isChecked()&&hideZero->isEnabled();
             s.minimum=low->value();s.maximum=high->value();s.gamma=gamma->value();s.smooth=smooth->isChecked();
             if(s.stretch=="manual" && s.mode!="equalize" && s.maximum<=s.minimum)problem("上限必须大于下限。");
         } else {
@@ -166,7 +182,10 @@ class Style final:public QDialog {
     void schedule() {
         if(original.raster) {
             bool rgb=(mode->currentData()=="auto" && original.image.bands>=3) || mode->currentData()=="rgb";
-            bands[1]->setEnabled(rgb);bands[2]->setEnabled(rgb);
+            const bool ramp=mode->currentData()=="pseudo";
+            colorRows->setRowVisible(palette,ramp);colorRows->setRowVisible(reverse,ramp);
+            hideZero->setEnabled(!rgb);
+            colorRows->setRowVisible(bands[1],rgb);colorRows->setRowVisible(bands[2],rgb);
             stretch->setEnabled(mode->currentData()!="equalize");
             low->setEnabled(stretch->isEnabled()&&stretch->currentData()=="manual");high->setEnabled(low->isEnabled());
         } else {

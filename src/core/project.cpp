@@ -240,7 +240,8 @@ QJsonObject styleJson(const Layer& l) {
         {"labelName",l.data.fields.value(s.labelField).name},{"classifyName",l.data.fields.value(s.classifyField).name},
         {"classifyType",int(l.data.fields.value(s.classifyField).type)},{"scheme",s.scheme},{"breaks",breaks},{"categories",QJsonArray::fromStringList(s.categories)},
         {"palette",colors},{"red",r.red},{"green",r.green},{"blue",r.blue},{"mode",r.mode},
-        {"stretch",r.stretch},{"min",r.minimum},{"max",r.maximum},{"gamma",r.gamma},{"smooth",r.smooth}};
+        {"stretch",r.stretch},{"min",r.minimum},{"max",r.maximum},{"gamma",r.gamma},{"smooth",r.smooth},
+        {"ramp",r.ramp},{"reversed",r.reversed},{"hideZero",r.hideZero}};
 }
 
 void applyStyle(Layer& l,const QJsonObject& o) {
@@ -277,6 +278,7 @@ void applyStyle(Layer& l,const QJsonObject& o) {
     r.red=band("red",1);r.green=band("green",2);r.blue=band("blue",3);
     r.mode=o["mode"].toString("auto");r.stretch=o["stretch"].toString("auto");
     r.minimum=o["min"].toDouble(0);r.maximum=o["max"].toDouble(255);
+    r.ramp=o["ramp"].toString("marine");r.reversed=o["reversed"].toBool();r.hideZero=o["hideZero"].toBool();
     r.gamma=std::clamp(o["gamma"].toDouble(1.),0.05,12.);r.smooth=o["smooth"].toBool();
 }
 

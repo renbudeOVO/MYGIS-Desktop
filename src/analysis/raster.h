@@ -69,6 +69,8 @@ struct RasterLegend {
     QVector<QPair<QString,QColor>> items;
     QVector<QColor> ramp;
 };
+QVector<QPair<QString,QString>> rasterRamps();
+QVector<QRgb> colorTable(const QString& name,bool reverse=false);
 RasterLegend rasterLegend(const RasterInfo& info,const RasterStyle& style);
 
 QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QString& mapCrs,

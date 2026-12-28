@@ -76,6 +76,13 @@ OperationResult execute(const Project& p,const Operation& req) {
             out=openLayer(job.output,true);
             if (!req.resultName.isEmpty()) out.name=req.resultName;
             if (twoBands.contains(op) || op=="slope" || op=="reclass" || (op=="pca"&&out.image.bands<3)) out.rasterStyle.mode="pseudo";
+            if(op=="aspect"){
+                auto& style=out.rasterStyle;style.mode="pseudo";style.stretch="manual";
+                style.minimum=0;style.maximum=360;style.ramp="cyclic";
+            }
+            if(op=="slope")out.rasterStyle.ramp="thermal";
+            if(op=="ndvi"||op=="savi")out.rasterStyle.ramp="forest";
+            if(op=="ndwi")out.rasterStyle.ramp="water";
         }
     }
     if(!out.raster) {

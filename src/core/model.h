@@ -56,6 +56,8 @@ struct RasterStyle {
     double minimum = 0, maximum = 255;
     double gamma = 1;
     bool smooth = false;
+    QString ramp="marine";
+    bool reversed=false,hideZero=false;
 };
 struct Symbol {
     QColor color = QColor("#007e76");
