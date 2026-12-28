@@ -1,0 +1,61 @@
+#pragma once
+
+#include "core/model.h"
+#include <QImage>
+#include <QVector>
+
+namespace mygis {
+
+// 统计的是原始像元值，排除掩膜、NoData 和非有限数值。stddev 为总体标准差。
+struct RasterStats {
+    double minimum = 0, maximum = 0, mean = 0, stddev = 0;
+    quint64 count = 0;
+    QVector<quint64> histogram; // [min,max] 等宽 256 桶，最大值记入最后一桶
+};
+
+struct RasterJob {
+    QString op, output, targetCrs;
+    int band = 1, otherBand = 1;
+    QString otherPath; // 空串表示使用同一文件
+    QRectF extent;     // (xmin, ymin, width, height)
+    QString extentCrs; // 空串表示原始坐标系
+    double scale = 1, offset = 0; // 仅对双波段运算生效，A 和 B 各自乘 scale 再加 offset
+    QString resampling = "near";
+    double resolution = 0;
+    QString format;       // GTiff, COG, ENVI, HFA, AAIGrid, PNG, JPEG
+    QString dataType;     // empty means keep original
+    QString interleave = "BSQ";
+    QStringList paths;    // ordered source files for stack / mosaic
+    QVector<int> bandOrder;
+    QString formula;
+    QVector<double> breaks;
+    VectorData mask;
+    bool assignNoData = false;
+    double noData = 0;
+    bool scaleToByte = false;
+    bool addOverviews = false;
+};
+
+// 调用方在主线程初始化一次 GDAL。各接口独立打开只读句柄，可用于后台任务。
+// 读取、计算失败抛 std::runtime_error（UTF-8）。所有波段编号从 1 开始。
+RasterInfo readRaster(const QString& path);
+QStringList subdatasets(const QString& path);
+QString resolveRasterPath(const QString& path);
+bool sameGrid(const RasterInfo& a, const RasterInfo& b);
+VectorData contours(const RasterInfo& info, int band, double interval);
+VectorData zonalStatistics(const RasterInfo& info, int band, const VectorData& polygons);
+VectorData samplePoints(const RasterInfo& info, int band, const VectorData& points);
+void rasterize(const VectorData& data, const RasterInfo& reference, const QString& output,
+               int field = -1, bool allTouched = false);
+// mode 可用 auto / rgb / gray / equalize / pseudo，单通道使用 red。
+QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QString& mapCrs,
+                    const QRectF& view, const QSize& size);
+// point 为原始坐标系，越界返回空数组，缺失像元返回 NaN。
+QVector<double> sampleRaster(const RasterInfo& info, const QPointF& point);
+RasterStats rasterStats(const RasterInfo& info, int band);
+
+// ndvi / add / subtract / multiply / divide 需同网格。坡度、坡向与山影使用投影 DEM。
+// slope / aspect / hillshade / extract / clip / reproject 均输出新 GeoTIFF，禁止覆盖。
+void runRaster(const RasterInfo& info, const RasterJob& job);
+
+} // namespace mygis

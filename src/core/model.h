@@ -43,6 +43,8 @@ struct RasterInfo {
     double pixelWidth = 0, pixelHeight = 0;
     bool georeferenced = false;
     QVector<double> noData;
+    QVector<double> scales, offsets;
+    bool categorical = false;
 };
 struct RasterStyle {
     int red = 1, green = 2, blue = 3;

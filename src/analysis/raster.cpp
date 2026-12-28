@@ -1,0 +1,395 @@
+#include "analysis/raster_internal.h"
+#include "core/context.h"
+#include "core/geo.h"
+#include "core/output.h"
+#include "core/vector_io.h"
+#include <gdal_alg.h>
+#include <gdal_pam.h>
+#include <ogrsf_frmts.h>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <numeric>
+
+#include <cpl_string.h>
+#include <gdal_priv.h>
+#include <gdal_utils.h>
+#include <ogr_spatialref.h>
+
+#include <QCache>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QMutex>
+#include <QTemporaryDir>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+namespace mygis {
+namespace raster_detail {
+[[noreturn]] void fail(QString reason, bool includeGdal) {
+    if (stopped()) throw Cancelled();
+    if (includeGdal && CPLGetLastErrorType() >= CE_Failure)
+        reason += "\n" + QString::fromUtf8(CPLGetLastErrorMsg());
+    throw std::runtime_error(reason.toUtf8().constData());
+}
+
+void check(CPLErr error, const char* what) {
+    if (error != CE_None) fail(QString::fromUtf8(what), true);
+}
+
+Dataset openRaster(const QString& path) {
+    CPLErrorReset();
+    Dataset ds(GDALDataset::Open(path.toUtf8(), GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR));
+    if (!ds || ds->GetRasterCount() < 1)
+        fail("无法读取栅格波段，请确认文件和格式。\n" + path, true);
+    if (auto* pam=dynamic_cast<GDALPamDataset*>(ds.get()))
+        pam->SetPamFlags(pam->GetPamFlags() | GPF_NOSAVE);
+    return ds;
+}
+
+Band& getBand(GDALDataset& ds, int id) {
+    if (id < 1 || id > ds.GetRasterCount())
+        fail(QString("波段 %1 不存在。该文件仅有 %2 个波段。").arg(id).arg(ds.GetRasterCount()));
+    Band* band = ds.GetRasterBand(id);
+    if (!band || GDALDataTypeIsComplex(band->GetRasterDataType()))
+        fail("请选择实数栅格波段，复数数据请先提取振幅或相位。");
+    return *band;
+}
+
+// 统一通过 GDAL 完成数据类型与步长转换，避免 UInt16、浮点数被截断为单字节。
+std::vector<double> values(Band& band, Tile tile, int outW, int outH) {
+    if (!outW) outW = tile.w;
+    if (!outH) outH = tile.h;
+    std::vector<double> result(size_t(outW) * outH);
+    check(band.RasterIO(GF_Read, tile.x, tile.y, tile.w, tile.h, result.data(),
+                        outW, outH, GDT_Float64, 0, 0), "读取像元失败。");
+    int hasNoData = 0;
+    const double nodata = band.GetNoDataValue(&hasNoData);
+    const int flags = band.GetMaskFlags();
+    std::vector<GByte> mask;
+    if (!(flags & GMF_ALL_VALID) && flags != GMF_NODATA) {
+        mask.resize(result.size());
+        auto* maskBand = band.GetMaskBand();
+        if (!maskBand) fail("栅格掩膜不可用。");
+        check(maskBand->RasterIO(GF_Read, tile.x, tile.y, tile.w, tile.h, mask.data(),
+                                 outW, outH, GDT_Byte, 0, 0), "读取有效区掩膜失败。");
+    }
+    for (size_t i = 0; i < result.size(); ++i) {
+        if (!std::isfinite(result[i]) || (hasNoData && result[i] == nodata)
+            || (!mask.empty() && !mask[i])) result[i] = missing;
+    }
+    return result;
+}
+
+QString number(double x) { return QString::number(x, 'g', 17); }
+
+CPLStringList arguments(const QStringList& args) {
+    CPLStringList list;
+    for (const auto& arg : args) list.AddString(arg.toUtf8().constData());
+    return list;
+}
+
+Dataset translate(GDALDataset& ds, const QString& output, const QStringList& args) {
+    auto list = arguments(args);
+    std::unique_ptr<GDALTranslateOptions, decltype(&GDALTranslateOptionsFree)> options(
+        GDALTranslateOptionsNew(list.List(), nullptr), GDALTranslateOptionsFree);
+    if (!options) fail("栅格转换参数有误。", true);
+    GDALTranslateOptionsSetProgress(options.get(),reportGdal,nullptr);
+    Dataset result(GDALDataset::FromHandle(GDALTranslate(output.toUtf8(), &ds, options.get(), nullptr)));
+    if (!result) fail("栅格转换失败。", true);
+    return result;
+}
+
+Dataset warp(GDALDataset& ds, const QString& output, const QStringList& args) {
+    auto list = arguments(args);
+    std::unique_ptr<GDALWarpAppOptions, decltype(&GDALWarpAppOptionsFree)> options(
+        GDALWarpAppOptionsNew(list.List(), nullptr), GDALWarpAppOptionsFree);
+    if (!options) fail("栅格变换参数有误，请检查坐标系和范围。", true);
+    GDALWarpAppOptionsSetProgress(options.get(),reportGdal,nullptr);
+    GDALDatasetH source = &ds;
+    Dataset result(GDALDataset::FromHandle(
+        GDALWarp(output.toUtf8(), nullptr, 1, &source, options.get(), nullptr)));
+    if (!result) fail("栅格变换失败，请检查坐标系和范围。", true);
+    return result;
+}
+
+Dataset localGrid(GDALDataset& ds) {
+    // 临时 VRT 为普通图像补充像素坐标，仅在内存中使用。
+    return translate(ds, {}, {"-of", "VRT", "-a_ullr", "0", QString::number(ds.GetRasterYSize()),
+                              QString::number(ds.GetRasterXSize()), "0"});
+}
+
+int bucket(double v, double lo, double hi) {
+    if (hi <= lo || v <= lo) return 0;
+    if (v >= hi) return 255;
+    return std::clamp(int((v - lo) / (hi - lo) * 256.), 0, 255);
+}
+
+// 利用全图缩略样本估计 2% 到 98% 的拉伸范围，缩放平移时保持颜色一致。
+// 缓存的是小型查找表，不持有数据集、锁文件或整幅波段。
+Stretch displayStretch(const QString& path, Band& band, bool equalize, const RasterStyle& style) {
+    if (style.stretch=="manual" && !equalize) {
+        if (!(style.maximum>style.minimum)) fail("拉伸上限应大于下限。");
+        return {style.minimum,style.maximum,{}};
+    }
+    if (!equalize && style.stretch=="auto" && band.GetRasterDataType() == GDT_Byte) return {};
+    static QCache<QString, Stretch> cache(64);
+    static QMutex mutex;
+    QFileInfo file(path);
+    QString key = file.absoluteFilePath() + "|" + QString::number(file.lastModified().toMSecsSinceEpoch())
+                + "|" + QString::number(file.size()) + "|" + QString::number(band.GetBand())
+                + (equalize ? "|eq" : "|lin")+style.stretch;
+    {
+        QMutexLocker lock(&mutex);
+        if (auto* found = cache.object(key)) return *found;
+    }
+    int w = band.GetXSize(), h = band.GetYSize();
+    auto v = values(band, {0, 0, w, h}, std::min(w, 384), std::min(h, 384));
+    v.erase(std::remove_if(v.begin(), v.end(), [](double n) { return !std::isfinite(n); }), v.end());
+    Stretch s;
+    if (!v.empty()) {
+        std::sort(v.begin(), v.end());
+        size_t tail = (equalize || style.stretch=="range") ? 0 : v.size() / 50;
+        s.low = v[tail];
+        s.high = v[v.size() - tail - 1];
+        if (s.low == s.high) { s.low = v.front(); s.high = v.back(); }
+        if (equalize) {
+            for (double n : v) ++s.lut[bucket(n, s.low, s.high)];
+            const int first = s.lut.front();
+            int sum = 0;
+            for (int& n : s.lut) {
+                sum += n;
+                n = (sum - first) * 255 / std::max(1, int(v.size()) - first);
+            }
+        }
+    }
+    QMutexLocker lock(&mutex);
+    cache.insert(key, new Stretch(s));
+    return s;
+}
+
+QRgb pseudoColor(int value, int alpha) {
+    constexpr QRgb ramp[] = {0xff332288, 0xff236ab0, 0xff1fa588, 0xffa8d768, 0xffffe86c};
+    const int step = std::min(3, value / 64), pos = value - step * 64;
+    const QRgb a = ramp[step], b = ramp[step + 1];
+    auto blend = [pos](int x, int y) { return (x * (64 - pos) + y * pos) / 64; };
+    return qRgba(blend(qRed(a), qRed(b)), blend(qGreen(a), qGreen(b)),
+                 blend(qBlue(a), qBlue(b)), alpha);
+}
+
+
+bool gridEqual(GDALDataset& a,GDALDataset& b) {
+    if (a.GetRasterXSize()!=b.GetRasterXSize() || a.GetRasterYSize()!=b.GetRasterYSize()) return false;
+    Grid ga(a),gb(b);
+    if(ga.hasTransform!=gb.hasTransform) return false;
+    double resolution=std::max(std::hypot(ga.gt[1],ga.gt[4]),std::hypot(ga.gt[2],ga.gt[5]));
+    for (int i=0;i<6;++i) if (std::abs(ga.gt[i]-gb.gt[i])>resolution*1e-8) return false;
+    auto* s=a.GetSpatialRef();auto* t=b.GetSpatialRef();
+    return (!s && !t) || (s && t && s->IsSame(t));
+}
+
+QStringList extentArgs(const QRectF& bounds) {
+    if (!validRect(bounds)) fail("范围无效，请重新选择地图范围。");
+    return {"-te",number(bounds.left()),number(bounds.top()),number(bounds.right()),number(bounds.bottom())};
+}
+
+QRgb tableColor(GDALColorTable* table,double v,int alpha) {
+    GDALColorEntry color{};
+    if (!table || v<0 || v>=table->GetColorEntryCount() || !table->GetColorEntryAsRGB(int(v),&color))
+        return 0;
+    return qRgba(color.c1,color.c2,color.c3,color.c4*alpha/255);
+}
+
+QVector<double> atPoint(GDALDataset& ds,const Grid& grid,const QPointF& p,int only) {
+    double x=grid.inverse[0]+p.x()*grid.inverse[1]+p.y()*grid.inverse[2];
+    double y=grid.inverse[3]+p.x()*grid.inverse[4]+p.y()*grid.inverse[5];
+    if (!(x>=0 && y>=0 && x<ds.GetRasterXSize() && y<ds.GetRasterYSize())) return {};
+    QVector<double> result;
+    Tile tile{int(x),int(y),1,1};
+    if (only>0) return {values(getBand(ds,only),tile).front()};
+    for (int i=1;i<=ds.GetRasterCount();++i)
+        result.append(values(getBand(ds,i),tile).front());
+    return result;
+}
+} // namespace raster_detail
+using namespace raster_detail;
+
+QString resolveRasterPath(const QString& path) {
+    const QFileInfo fi(path);
+    if (fi.suffix().toLower()!="hdr") return path;
+    auto stem=fi.dir().absoluteFilePath(fi.completeBaseName());
+    for (const QString& suffix: {"",".dat",".img",".bil",".bsq",".bip",".raw",".bin"}) {
+        if (QFileInfo(stem+suffix).isFile()) return stem+suffix;
+    }
+    fail("找到 ENVI 头文件，但没有对应的像元文件。请把 .hdr 和同名 .dat、.img 或无后缀数据放在一起。");
+}
+
+QStringList subdatasets(const QString& path) {
+    Dataset ds(GDALDataset::Open(path.toUtf8(),GDAL_OF_RASTER|GDAL_OF_READONLY));
+    QStringList result;
+    if (!ds) return result;
+    const auto entries=ds->GetMetadata("SUBDATASETS");
+    for (int i=0;entries && entries[i];++i) {
+        const auto line=QString::fromUtf8(entries[i]);
+        if (line.section('=',0,0).endsWith("_NAME")) result<<line.mid(line.indexOf('=')+1);
+    }
+    return result;
+}
+
+RasterInfo readRaster(const QString& path) {
+    RasterInfo info;
+    info.path=resolveRasterPath(path);
+    auto ds=openRaster(info.path);
+    info.width=ds->GetRasterXSize();info.height=ds->GetRasterYSize();
+    info.bands=ds->GetRasterCount();
+    info.driver=QString::fromUtf8(ds->GetDriverName());
+    if (info.width<=0 || info.height<=0) fail("栅格尺寸无效。");
+    auto grid=Grid(*ds);
+    info.georeferenced=grid.hasTransform;
+    info.bounds=grid.bounds(info.width,info.height);
+    if (!validRect(info.bounds)) fail("栅格范围无效，请检查地理配准。");
+    info.pixelWidth=std::hypot(grid.gt[1],grid.gt[4]);
+    info.pixelHeight=std::hypot(grid.gt[2],grid.gt[5]);
+    if (const auto* sr=ds->GetSpatialRef();sr && !sr->IsEmpty() && (sr->IsGeographic()||sr->IsProjected()) && grid.hasTransform)
+        info.crs=asWkt(*sr);
+    for(int i=1;i<=info.bands;++i) {
+        auto& band=getBand(*ds,i);
+        QString desc=QString::fromUtf8(band.GetDescription());
+        info.bandNames << (desc.isEmpty()?QString("波段 %1").arg(i):desc);
+        int ok=0;
+        const auto nodata=band.GetNoDataValue(&ok);
+        info.noData << (ok?nodata:missing);
+        const double scale=band.GetScale(&ok);
+        info.scales << (ok?scale:1.);
+        const double offset=band.GetOffset(&ok);
+        info.offsets << (ok?offset:0.);
+        if (band.GetColorTable() || band.GetCategoryNames() || band.GetDefaultRAT()) info.categorical=true;
+        QString type=QString::fromUtf8(GDALGetDataTypeName(band.GetRasterDataType()));
+        if (i==1) info.type=type;
+        else if(info.type!=type) info.type="混合";
+    }
+    return info;
+}
+
+bool sameGrid(const RasterInfo& a, const RasterInfo& b) {
+    return gridEqual(*openRaster(a.path),*openRaster(b.path));
+}
+
+QVector<double> sampleRaster(const RasterInfo& info,const QPointF& p) {
+    auto ds=openRaster(info.path);
+    return atPoint(*ds,Grid(*ds),p);
+}
+
+QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QString& mapCrs,
+                    const QRectF& view, const QSize& size) {
+    if (!validRect(view) || size.isEmpty() || qint64(size.width())*size.height()>65000000)
+        fail("显示范围或尺寸无效。请减小输出图像的大小。");
+    if (!std::isfinite(style.gamma)||style.gamma<=0) fail("伽马值必须大于 0。");
+    QImage image(size,QImage::Format_ARGB32);
+    if (image.isNull()) fail("没有足够的内存绘制栅格。");
+    image.fill(Qt::transparent);
+    if (info.crs.isEmpty()!=mapCrs.isEmpty()) fail("图层缺少坐标系，无法准确叠加。请先指定坐标系。");
+    if (sameCrs(info.crs,mapCrs) && !view.intersects(info.bounds)) return image;
+    auto original=openRaster(info.path);
+    const bool rgb=style.mode=="rgb" || ((style.mode.isEmpty()||style.mode=="auto") && info.bands>=3);
+    const bool equalize=style.mode=="equalize";
+    const int channelCount=rgb?3:1;
+    std::array<int,3> ids{style.red,style.green,style.blue};
+    std::array<Stretch,3> stretches;
+    QStringList request{"-of","VRT"};
+    for (int i=0;i<channelCount;++i) {
+        auto& band=getBand(*original,ids[i]);
+        stretches[i]=displayStretch(info.path,band,equalize,style);
+        request << "-b" << QString::number(ids[i]);
+    }
+    auto* table=(style.mode=="auto" && !rgb)?getBand(*original,ids[0]).GetColorTable():nullptr;
+    Dataset local;
+    if (!Grid(*original).hasTransform) local=localGrid(*original);
+    auto& src=local?*local:*original;
+    int alphaBand=0;
+    for (int i=1;i<=info.bands;++i)
+        if (getBand(src,i).GetColorInterpretation()==GCI_AlphaBand) alphaBand=i;
+    if (alphaBand && std::find(ids.begin(),ids.begin()+channelCount,alphaBand)==ids.begin()+channelCount)
+        request << "-b" << QString::number(alphaBand);
+    auto selected=translate(src,{},request);
+    QStringList args{"-of","VRT","-ts",QString::number(size.width()),QString::number(size.height()),
+                     "-ot","Float64","-r",style.smooth && !table && !info.categorical?"bilinear":"near",
+                     "-dstalpha","-wo","DST_ALPHA_MAX=255","-wo","UNIFIED_SRC_NODATA=PARTIAL"};
+    args += extentArgs(view);
+    if (!info.crs.isEmpty()) {
+        args << "-s_srs" << asWkt(parseCrs(info.crs)) << "-t_srs" << asWkt(parseCrs(mapCrs));
+    }
+    auto warped=warp(*selected,{},args);
+    const int w=size.width(),h=size.height();
+    if (warped->GetRasterXSize()!=w || warped->GetRasterYSize()!=h ||
+        warped->GetRasterCount()<channelCount+1) fail("生成栅格视图失败，请检查波段和坐标系。");
+    for (int y=0;y<h;y+=128) {
+        progress();
+        int dy=std::min(h-y,128);
+        auto t=Tile{0,y,w,dy};
+        std::array<std::vector<double>,3> v;
+        for(int i=0;i<channelCount;++i) v[i]=values(getBand(*warped,i+1),t);
+        auto alpha=values(getBand(*warped,warped->GetRasterCount()),t);
+        for (int row=0;row<dy;++row) {
+            auto* dst=reinterpret_cast<QRgb*>(image.scanLine(y+row));
+            for (int x=0;x<w;++x) {
+                int k=row*w+x;
+                if (!(alpha[k]>0)) continue;
+                int a=int(std::min(alpha[k],255.));
+                if (!std::isfinite(v[0][k])) continue;
+                if(table) { dst[x]=tableColor(table,v[0][k],a);continue; }
+                int colors[3]{};
+                bool valid=true;
+                for(int i=0;i<channelCount;++i) {
+                    if (!std::isfinite(v[i][k])) {valid=false;break;}
+                    int c=stretches[i].color(v[i][k],equalize);
+                    colors[i]=style.gamma==1?c:int(255*std::pow(c/255.,1/style.gamma)+.5);
+                }
+                if(!valid) continue;
+                if(rgb) dst[x]=qRgba(colors[0],colors[1],colors[2],a);
+                else if(style.mode=="pseudo") dst[x]=pseudoColor(colors[0],a);
+                else dst[x]=qRgba(colors[0],colors[0],colors[0],a);
+            }
+        }
+    }
+    return image;
+}
+
+RasterStats rasterStats(const RasterInfo& info,int band) {
+    auto ds=openRaster(info.path);
+    auto& b=getBand(*ds,band);
+    RasterStats s;
+    s.minimum=std::numeric_limits<double>::infinity();
+    s.maximum=-s.minimum;
+    long double m2=0,avg=0;
+    double done=0;
+    const double n=double(info.width)*info.height;
+    forTiles(*ds,[&](Tile tile) {
+        for(double x:values(b,tile)) {
+            if (!std::isfinite(x)) continue;
+            s.minimum=std::min(s.minimum,x);s.maximum=std::max(s.maximum,x);
+            long double delta=x-avg;
+            avg+=delta/(++s.count);
+            m2+=delta*(x-avg);
+        }
+        done+=tile.w*tile.h;
+        progress(done/(n*2),"统计有效像元");
+    });
+    if (!s.count) fail("该波段没有有效像元。请检查 NoData 设置。");
+    s.mean=double(avg);s.stddev=std::sqrt(std::max(0.,double(m2/s.count)));
+    s.histogram.fill(0,256);
+    forTiles(*ds,[&](Tile tile) {
+        for(double x:values(b,tile))
+            if(std::isfinite(x)) ++s.histogram[bucket(x,s.minimum,s.maximum)];
+        done+=tile.w*tile.h;
+        progress(done/(n*2),"计算直方图");
+    });
+    return s;
+}
+} // namespace mygis

@@ -24,6 +24,10 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/analysis/bridge.cpp
+  src/analysis/raster_jobs.cpp
+  src/analysis/formula.cpp
+  src/analysis/raster.cpp
   src/core/spatial_index.cpp
   src/analysis/vector.cpp
   src/core/output.cpp
@@ -43,6 +47,8 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(raster_jobs_tests)
+  add_gis_test(raster_tests)
   add_gis_test(vector_tests)
   add_gis_test(io_tests)
 endif()
