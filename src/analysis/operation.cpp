@@ -30,10 +30,11 @@ VectorData input(const Layer& l,bool selected,bool repair,int& fixes) {
 }
 bool pairOperation(const QString& id) {return pairs.contains(id);}
 bool bandPair(const QString& id) {return twoBands.contains(id);}
+bool pointSurface(const QString& id){return id=="idw"||id=="density";}
 bool multipleFiles(const QString& id) {return id=="stack" || id=="mosaic";}
 bool usesMask(const QString& id) {return id=="zonal"||id=="mask"||id=="sample"||id=="rasterize";}
-bool primaryRaster(const QString& id) {return !(vectorOps.contains(id)||pairs.contains(id));}
-bool vectorOutput(const QString& id) {return !primaryRaster(id)||id=="zonal"||id=="sample"||id=="contours"||id=="polygonize";}
+bool primaryRaster(const QString& id) {return !(vectorOps.contains(id)||pairs.contains(id)||pointSurface(id));}
+bool vectorOutput(const QString& id) {return (!primaryRaster(id)&&!pointSurface(id))||id=="zonal"||id=="sample"||id=="contours"||id=="polygonize";}
 
 const Layer& requireLayer(const Project& p,QUuid id) {
     for(const auto& l:p.layers) if (l.id==id) return l;
@@ -48,7 +49,18 @@ OperationResult execute(const Project& p,const Operation& req) {
     auto& out=result.layer;
     out.name=req.resultName;
     out.embedded=vectorOutput(op);
-    if(op=="merge"){
+    if(pointSurface(op)){
+        auto options=req.surface;
+        options.density=op=="density";
+        if(!req.second.isNull())options.reference=requireLayer(p,req.second).image;
+        buildSurface(input(first,req.selectionA,false,fixA),options,req.raster.output);
+        out=openLayer(req.raster.output,true);
+        if(!req.resultName.isEmpty())out.name=req.resultName;
+        out.rasterStyle.mode="pseudo";
+        out.rasterStyle.ramp=options.density?"thermal":"marine";
+        out.rasterStyle.hideZero=options.density;
+        if(options.density)out.opacity=.85;
+    }else if(op=="merge"){
         out.data=mergeLayers(p,req.sources,req.selectionA);
     }else if (!primaryRaster(op)) {
         auto a=input(first,req.selectionA,req.repair && op!="repair",fixA);
@@ -98,6 +110,11 @@ OperationResult execute(const Project& p,const Operation& req) {
         result.details+=QString(" · %1 个像元超出 −1 至 1，见图层详情").arg(out.image.analysis.value("outside").toInteger());
     if(out.raster&&out.image.analysis["terrain"].toBool())
         result.details+=" · "+crsId(out.image.crs)+(out.image.analysis["regridded"].toBool()?"（已自动转为米制网格）":"");
+    if(pointSurface(op)) {
+        const auto& r=out.image.analysis;
+        result.details+=QString(" · %1 个样本，%2 个位置").arg(r["points"].toInteger()).arg(r["sites"].toInteger());
+        if(r["skipped"].toInteger()>0)result.details+=QString("，跳过 %1 条空记录").arg(r["skipped"].toInteger());
+    }
     if(op=="merge"&&!out.data.warnings.isEmpty())result.details+=" · "+out.data.warnings.first();
     if(op=="quality")result.details+=QString(" · 质量筛选通过 %1 个像元").arg(out.image.analysis.value("kept").toInteger());
     if(op=="pca"||op=="kmeans")result.details+=" · 详情中可查看分析报告";

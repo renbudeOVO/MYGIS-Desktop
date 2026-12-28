@@ -154,6 +154,11 @@ QComboBox* ToolDialog::layerBox(bool raster,bool second) {
         bool point=kind==wkbPoint||kind==wkbMultiPoint;
         bool poly=kind==wkbPolygon||kind==wkbMultiPolygon;
         int score=(l.id==project.active?6:0)+(l.visible?1:0);
+        if(pointSurface(id)) {
+            if(!point){box->removeItem(box->count()-1);continue;}
+            if(id=="idw")for(const auto& f:l.data.fields)
+                if(f.type==OFTInteger||f.type==OFTInteger64||f.type==OFTReal){score+=12;break;}
+        }
         if (second && a && l.id==a->currentData().toUuid() && !bandPair(id)) score-=20;
         if (second && (id=="farther"||id=="nearby"||id=="nearest"||id=="sample"||id=="count") && point) score+=10;
         if ((second && (id=="mask"||id=="zonal"||id=="clip"||id=="within"||id=="difference")) ||
@@ -174,7 +179,7 @@ QComboBox* ToolDialog::layerBox(bool raster,bool second) {
         if (score>best){best=score;idx=box->count()-1;}
     }
     if(idx>=0) box->setCurrentIndex(idx);
-    else box->setPlaceholderText(raster?"请先添加栅格":"请先添加矢量");
+    else box->setPlaceholderText(pointSurface(id)?"请先添加点图层":raster?"请先添加栅格":"请先添加矢量");
     return box;
 }
 
@@ -231,14 +236,83 @@ void ToolDialog::createInputs() {
         if(bandPair(id)||id=="quality") {bandB=combo();bandB->setObjectName("bandB");form->addRow(id=="quality"?"标记波段":roleB(id),bandB);}
     }
     info=text({},"muted",true);form->addRow(info);
-    if((!ras || usesMask(id)) && !QStringList{"repair","reproject","explode"}.contains(id)) {
+    if(!pointSurface(id)&&(!ras || usesMask(id)) && !QStringList{"repair","reproject","explode"}.contains(id)) {
         repair=new QCheckBox("遇到无效几何时，先修复副本");
         repair->setChecked(true);form->addRow(repair);
     }
 }
 
 
+SurfaceOptions ToolDialog::surfaceOptions()const {
+    SurfaceOptions options;
+    options.density=id=="density";
+    if(!surfaceField->currentData().isValid())problem("请选择有数值字段的点图层。");
+    options.field=surfaceField->currentData().toInt();
+    options.cell=surfaceCell->value();
+    options.radius=surfaceRadius->value();
+    const auto key=surfaceRef->currentData().toUuid();
+    if(!key.isNull())options.reference=requireLayer(project,key).image;
+    if(surfacePower){
+        options.power=surfacePower->value();
+        options.minimum=int(leastPoints->value());
+        options.maximum=int(mostPoints->value());
+    }
+    return options;
+}
+
+void ToolDialog::surfaceControls(){
+    const bool density=id=="density";
+    group(density?"密度设置":"插值设置");
+    surfaceField=combo();surfaceField->setObjectName("surfaceField");
+    surfaceField->setPlaceholderText("请先添加数值字段");
+    form->addRow(density?"点权重":"观测值",surfaceField);
+    surfaceRadius=number(.001,1e8,density?750:1400,3);surfaceRadius->setSuffix(" 米");
+    form->addRow("搜索半径",surfaceRadius);
+    if(!density){
+        surfacePower=number(.1,12,2,2);form->addRow("距离幂指数",surfacePower);
+        auto* pair=row();
+        leastPoints=number(1,512,3,0);mostPoints=number(1,512,12,0);
+        leastPoints->setPrefix("至少 ");mostPoints->setPrefix("最多 ");
+        pair->addWidget(leastPoints);pair->addWidget(mostPoints);
+        form->addRow("邻近位置",pair);
+    }
+    surfaceRef=combo();surfaceRef->setObjectName("surfaceRef");
+    surfaceRef->addItem("自动建网格 · 边缘外扩一个半径",QUuid{});
+    for(const auto& layer:project.layers)if(layer.raster)surfaceRef->addItem("对齐至 "+layer.name,layer.id);
+    form->addRow("范围与投影",surfaceRef);
+    surfaceCell=number(.001,1e7,30,3);surfaceCell->setSuffix(" 米");
+    form->addRow("像元边长",surfaceCell);
+    auto* check=button("估算输出大小","grid");check->setObjectName("estimateSurface");
+    auto* summary=text({},"muted",true);summary->setObjectName("surfaceEstimate");
+    form->addRow("",check);form->addRow(summary);
+    auto reset=[this,summary]{
+        surfaceCell->setEnabled(surfaceRef->currentIndex()==0);
+        summary->clear();summary->hide();
+    };
+    for(auto* box:{surfaceField,surfaceRef,a})connect(box,&QComboBox::currentIndexChanged,this,reset);
+    for(auto* box:{surfaceCell,surfaceRadius,leastPoints,mostPoints})if(box)
+        connect(box,&QDoubleSpinBox::valueChanged,this,reset);
+    if(onlyA)connect(onlyA,&QCheckBox::toggled,this,reset);
+    reset();
+    connect(check,&QPushButton::clicked,this,[this,summary]{
+        guard(this,[&]{
+            const auto& layer=requireLayer(project,a->currentData().toUuid());
+            auto options=surfaceOptions();
+            bool selected=onlyA&&onlyA->isChecked();
+            SurfaceGrid grid;
+            if(!tryTask(this,"估算网格大小",[&]{
+                grid=planSurface(selected?subset(layer.data,layer.selected):layer.data,options);
+            }))return;
+            summary->setText(QString("%1 × %2   ·   %3   ·   未压缩约 %4 MB")
+                .arg(grid.width).arg(grid.height).arg(crsId(grid.crs))
+                .arg(grid.pixels()*4e-6,0,'g',3));
+            summary->show();
+        });
+    });
+}
+
 void ToolDialog::createOptions() {
+    if(pointSurface(id))surfaceControls();
     if(terrainOp(id)&&id!="contours") {
         group("地形参数");
         heightChoice=combo();
@@ -466,6 +540,16 @@ void ToolDialog::updateInputs() {
             check->setText(QString("仅使用已选的 %1 个要素").arg(layer.selected.size()));
             check->setChecked(!layer.selected.isEmpty());
         }
+        if(surfaceField&&!second){
+            surfaceField->clear();
+            if(id=="density")surfaceField->addItem("每个点计 1 次",-1);
+            for(int i=0;i<layer.data.fields.size();++i){
+                const auto& f=layer.data.fields.at(i);
+                if(f.type==OFTInteger||f.type==OFTInteger64||f.type==OFTReal)
+                    surfaceField->addItem(f.name,i);
+            }
+            if(surfaceField->count())surfaceField->setCurrentIndex(0);
+        }
         if (field && ((second&&id=="rasterize")||(!second&&id=="dissolve"))) {
             field->clear();field->addItem(id=="dissolve"?"全部融合":"固定值 1",-1);
             for(int i=0;i<layer.data.fields.size();++i)field->addItem(layer.data.fields[i].name,i);
@@ -593,6 +677,11 @@ void ToolDialog::apply() {
             else r.parameter=field->currentData().toInt();
         }
         if(crs)r.field=j.targetCrs=targetReference(crs);
+        if(pointSurface(id)){
+            r.surface=surfaceOptions();
+            r.second=surfaceRef->currentData().toUuid();
+            if(r.surface.minimum>r.surface.maximum)problem("最少邻点数不能超过最多邻点数。");
+        }
         if(heightChoice)j.heightUnit=heightChoice->currentData().toString();
         if(slopeChoice)j.percentSlope=slopeChoice->currentIndex()==1;
         if(azimuth){j.azimuth=azimuth->value();j.altitude=altitude->value();j.exaggeration=exaggeration->value();}

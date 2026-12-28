@@ -58,6 +58,44 @@ QVector<int> SpatialIndex::query(const OGREnvelope& box) const {
     return hits;
 }
 
+void SpatialIndex::pointNeighbors(double x,double y,double radius,int maximum,std::vector<Neighbor>& out) const {
+    out.clear();
+    if(nodes.empty()||maximum<1||!(radius>0))return;
+    const auto k=size_t(maximum);
+    double limit=radius*radius;
+    auto distance=[&](const OGREnvelope& e){
+        const double dx=std::max({0.,e.MinX-x,x-e.MaxX}),dy=std::max({0.,e.MinY-y,y-e.MaxY});
+        return dx*dx+dy*dy;
+    };
+    auto visit=[&](auto&& recurse,int index)->void{
+        const auto& n=nodes[index];
+        if(n.left<0){
+            for(int j=n.first;j<n.last;++j) {
+                const auto& p=entries[j];
+                const double dx=p.box.MinX-x,dy=p.box.MinY-y;
+                Neighbor candidate{dx*dx+dy*dy,p.row};
+                if(candidate.first>limit)continue;
+                if(out.size()==k) {
+                    if(candidate>=out.front())continue;
+                    std::pop_heap(out.begin(),out.end());
+                    out.pop_back();
+                }
+                out.push_back(candidate);
+                std::push_heap(out.begin(),out.end());
+                if(out.size()==k)limit=out.front().first;
+            }
+            return;
+        }
+        int a=n.left,b=n.right;
+        double da=distance(nodes[a].box),db=distance(nodes[b].box);
+        if(da>db){std::swap(da,db);std::swap(a,b);}
+        if(da<=limit)recurse(recurse,a);
+        if(db<=limit)recurse(recurse,b);
+    };
+    visit(visit,0);
+    std::sort_heap(out.begin(),out.end());
+}
+
 std::pair<int,double> SpatialIndex::nearest(const Geometry& geom, const VectorData& indexed) const {
     int best=-1;
     double d=std::numeric_limits<double>::infinity();

@@ -431,6 +431,20 @@ void checkMainWindow(MainWindow& win,const QString& file) {
     win.close();
 }
 void verifyParameters(QWidget* host,Project project) {
+    for(const QString& id:{"idw","density"}){
+        ToolDialog surface(host,project,id);
+        auto* field=need(surface.findChild<QComboBox*>("surfaceField"));
+        CHECK(field->count()>0);
+        if(id=="idw")CHECK(field->currentData().toInt()>=0);
+        else CHECK(field->currentData().toInt()==-1);
+        auto* estimate=need(surface.findChild<QPushButton*>("estimateSurface"));
+        estimate->click();
+        CHECK(!need(surface.findChild<QLabel*>("surfaceEstimate"))->text().isEmpty());
+        plan("tool-"+id,"运行并添加");CHECK(surface.exec());
+        auto output=execute(project,surface.request).layer;
+        CHECK(output.raster&&output.image.analysis.value("method")==id);
+        if(id=="density")CHECK(output.rasterStyle.hideZero&&output.rasterStyle.ramp=="thermal");
+    }
     ToolDialog shading(host,project,"hillshade");
     plan("tool-shading","运行并添加");
     CHECK(shading.exec()&&shading.request.raster.azimuth==315&&shading.request.raster.altitude==45);

@@ -187,6 +187,22 @@ void layerInfo(QWidget* parent,const Layer& l) {
         add("数据类型",l.image.type);
         const auto& r=l.image.analysis;
         const auto method=r.value("method").toString();
+        if(method=="density"||method=="idw"){
+            const bool density=method=="density";
+            add(density?"核密度":"反距离插值",r["field"].toString()+
+                QString("   ·   搜索半径 %1 米").arg(r["radius"].toDouble()));
+            add("有效样本",QString("%1 个点   ·   %2 个位置   ·   跳过 %3 条空记录")
+                .arg(count(r["points"].toInteger()),count(r["sites"].toInteger()),count(r["skipped"].toInteger())));
+            if(density) {
+                add("统计口径",r["weight"].toBool()?"权重 / 平方公里":"点数 / 平方公里");
+                add("点权重总和",decimal(r["sum"].toDouble()));
+                add("结果面积积分",decimal(r["integral"].toDouble())+"  （受网格范围与分辨率影响）");
+            }else{
+                add("邻近位置",QString("%1 到 %2 个   ·   距离幂指数 %3").arg(r["minimum"].toInt())
+                    .arg(r["maximum"].toInt()).arg(r["power"].toDouble()));
+                add("有效像元",count(r["count"].toInteger()));
+            }
+        }
         if(r.value("terrain").toBool()) {
             add("地形分析",r.value("label").toString()+(r.value("regridded").toBool()?"  ·  双线性转到局部网格":"  ·  原图网格"));
             add("高程换算",QString("（原始值 × %1 + %2）× %3 米").arg(decimal(r["scale"].toDouble()),

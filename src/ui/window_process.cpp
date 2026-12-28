@@ -29,6 +29,14 @@ QString record(const Project& project,const Operation& req,const OperationResult
         for(auto id:req.sources)names<<requireLayer(project,id).name;
         details<<"合并顺序  "+names.join(" → ")+(req.selectionA?"  仅已选":"  所有要素");
     }
+    if(pointSurface(req.id)){
+        auto& s=req.surface;
+        details<<"数值  "+result.layer.image.analysis.value("field").toString()+QString("  ·  搜索半径 %1 米").arg(s.radius);
+        if(!s.density)details<<QString("幂指数 %1  ·  邻点数 %2 到 %3").arg(s.power).arg(s.minimum).arg(s.maximum);
+        if(!s.reference)details<<QString("自动网格  %1 米").arg(s.cell);
+    }
+    if(req.id=="hillshade")details<<QString("光照方位 %1°   高度 %2°   垂直夸张 %3 倍")
+        .arg(req.raster.azimuth).arg(req.raster.altitude).arg(req.raster.exaggeration);
     if(req.id=="polygonize")details<<QString("第 %1 波段   %2邻域   最小 %3 个像元").arg(req.raster.band)
         .arg(req.eightConnected?"八":"四").arg(req.parameter);
     if(!req.second.isNull()) {

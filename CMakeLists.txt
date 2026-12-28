@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/analysis/surface.cpp
   src/analysis/terrain.cpp
   src/analysis/grid_warp.cpp
   src/core/navigation.cpp
@@ -122,6 +123,7 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(surface_tests)
   add_gis_test(terrain_tests)
   add_gis_test(warp_tests)
   add_gis_test(navigation_tests)

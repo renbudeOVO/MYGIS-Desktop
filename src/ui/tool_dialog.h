@@ -27,6 +27,11 @@ class ToolDialog final : public QDialog {
     QLineEdit *output=nullptr,*expression=nullptr,*name=nullptr;
     QDoubleSpinBox *factorB=nullptr,*offsetB=nullptr;
     QDoubleSpinBox *value=nullptr,*factor=nullptr,*offset=nullptr,*noData=nullptr;
+    QComboBox *surfaceField=nullptr,*surfaceRef=nullptr;
+    QDoubleSpinBox *surfaceCell=nullptr,*surfaceRadius=nullptr,*surfacePower=nullptr;
+    QDoubleSpinBox *leastPoints=nullptr,*mostPoints=nullptr;
+    void surfaceControls();
+    SurfaceOptions surfaceOptions()const;
     QComboBox *heightChoice=nullptr,*slopeChoice=nullptr;
     QDoubleSpinBox *azimuth=nullptr,*altitude=nullptr,*exaggeration=nullptr;
     QComboBox* qaPolicy=nullptr;
