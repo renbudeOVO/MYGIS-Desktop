@@ -1,6 +1,7 @@
 #pragma once
 #include "core/model.h"
 #include <ogr_spatialref.h>
+#include <optional>
 namespace mygis {
 Geometry owned(OGRGeometry* raw);
 bool present(const Geometry& g);
@@ -26,5 +27,7 @@ VectorData project(const VectorData& in, const OGRSpatialReference& to);
 QRectF extentOf(const VectorData& data, const QSet<int>& selected = {});
 QRectF layerExtent(const Layer& layer, const QString& mapCrs);
 VectorData subset(const VectorData& data, const QSet<int>& selected);
+// Clockwise rotation in screen degrees. North is undefined at either pole.
+std::optional<double> northAngle(const QString& crs,QPointF center);
 double metersPerUnit(const QString& crs, QPointF origin);
 }

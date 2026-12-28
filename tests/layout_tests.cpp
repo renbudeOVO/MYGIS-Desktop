@@ -10,6 +10,7 @@ void run(const QString& images) {
     auto p=sampleProject(tmp.path());
     Layout opt;opt.title="青屿湾公共交通";opt.byline="虚构示例   ·   道路与站点";
     opt.coordinates=true;opt.dpi=96;
+    opt.annotation="虚构城市，按站点计算地块的服务覆盖。";
     auto pic=layoutPreview(p,opt);
     CHECK(!pic.isNull()&&pic.width()==940);
     if(!images.isEmpty())CHECK(pic.save(images+"/sheet.png"));

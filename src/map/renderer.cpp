@@ -175,7 +175,7 @@ QString legendCaption(const Layer& l,int i) {
     auto fmt=[](double n){return QString::number(n,'g',5);};
     if(i<=0) return "≤ "+fmt(s.breaks.first());
     if (i>=s.breaks.size()) return "> "+fmt(s.breaks.last());
-    return fmt(s.breaks[i-1])+" – "+fmt(s.breaks[i]);
+    return "("+fmt(s.breaks[i-1])+", "+fmt(s.breaks[i])+"]";
 }
 
 Frame render(const Project& project,const RenderOptions& opt,const DisplayCache& old) {
@@ -239,6 +239,7 @@ Frame render(const Project& project,const RenderOptions& opt,const DisplayCache&
     }
     if(opt.labels) drawLabels(painter,labels,opt.scale);
     painter.end();
+    frame.trueNorth=northAngle(project.crs,frame.view.center());
     try { frame.metersPerPixel=metersPerUnit(project.crs,frame.view.center())/tx.m11(); }
     catch(const std::exception&) {frame.metersPerPixel=0;}
     return frame;

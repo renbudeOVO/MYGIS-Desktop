@@ -1,4 +1,5 @@
 #include <QJsonDocument>
+#include <QJsonArray>
 #include "analysis/raster_internal.h"
 #include "core/context.h"
 #include "core/geo.h"
@@ -350,6 +351,45 @@ bool sameGrid(const RasterInfo& a, const RasterInfo& b) {
 QVector<double> sampleRaster(const RasterInfo& info,const QPointF& p) {
     RasterInput ds(info);
     return atPoint(*ds,Grid(*ds),p);
+}
+
+RasterLegend rasterLegend(const RasterInfo& info,const RasterStyle& style) {
+    RasterLegend key;
+    bool rgb=style.mode=="rgb"||((style.mode.isEmpty()||style.mode=="auto")&&info.bands>=3);
+    if(rgb) {
+        key.caption=QString("RGB   %1 / %2 / %3").arg(style.red).arg(style.green).arg(style.blue);
+        key.ramp={QColor("#ce5e3b"),QColor("#268862"),QColor("#3079bf")};
+        return key;
+    }
+    RasterInput ds(info);
+    auto& channel=getBand(*ds,style.red);
+    if(style.mode=="auto"&&channel.GetColorTable()) {
+        auto* palette=channel.GetColorTable();
+        int first=0,end=palette->GetColorEntryCount();
+        int valid=0;const double ignored=channel.GetNoDataValue(&valid);
+        if(info.analysis.value("method")=="kmeans"){
+            first=1;end=std::min(end,1+int(info.analysis.value("counts").toArray().size()));
+        }
+        auto names=channel.GetCategoryNames();int count=CSLCount(names);
+        for(int i=first;i<end&&key.items.size()<32;++i) {
+            if(valid&&ignored==i)continue;
+            auto pixel=tableColor(palette,i,255);
+            if(!qAlpha(pixel))continue;
+            key.items.append({i<count&&*names[i]?QString::fromUtf8(names[i]):QString("类别 %1").arg(i),QColor::fromRgba(pixel)});
+        }
+        if(end-first>32)key.caption=QString("色表含 %1 项，仅列前 32 项").arg(end-first);
+        return key;
+    }
+    bool eq=style.mode=="equalize";
+    auto stretch=displayStretch(info.path,channel,eq,style);
+    auto fmt=[](double x){return QString::number(x,'g',5);};
+    key.caption=fmt(stretch.low)+"  –  "+fmt(stretch.high);
+    if(eq)key.caption+="  均衡";
+    for(int i=0;i<=16;++i) {
+        int c=int(255*std::pow(i/16.,1/style.gamma)+.5);
+        key.ramp<<QColor::fromRgb(style.mode=="pseudo"?pseudoColor(c,255):qRgb(c,c,c));
+    }
+    return key;
 }
 
 QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QString& mapCrs,

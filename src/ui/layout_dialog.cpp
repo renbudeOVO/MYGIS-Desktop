@@ -52,13 +52,16 @@ void exportLayout(QWidget* host,const Project& project,const QString& name) {
     auto* dpi=new QComboBox;
     for(int v:{96,150,240,300,450,600})dpi->addItem(QString::number(v)+" dpi",v);
     choose(dpi,300);
-    settings->addRow("长度参考",orientation);settings->addRow("分辨率",dpi);
+    settings->addRow("纸张方向",orientation);settings->addRow("分辨率",dpi);
     options->addLayout(settings);options->addWidget(divider());
     auto* group=panel();auto* mapOptions=column(group,0,10);
     auto* heading=new QLineEdit(name);heading->setPlaceholderText("输入地图标题");heading->setMaxLength(120);
     auto* byline=new QLineEdit;byline->setPlaceholderText("可选，填写来源、日期或制图人");
+    auto* annotation=new QLineEdit;annotation->setMaxLength(72);
+    annotation->setPlaceholderText("可选，图例下方说明，最多 72 字");
     auto* style=new QComboBox;style->addItems({"松绿","靛蓝","朱砂"});
     mapOptions->addWidget(text("标题与署名","label"));mapOptions->addWidget(heading);mapOptions->addWidget(byline);
+    mapOptions->addWidget(annotation);
     mapOptions->addWidget(style);mapOptions->addWidget(divider());
     mapOptions->addWidget(text("地图要素","label"));
     auto* legend=new QCheckBox("图例");auto* scale=new QCheckBox("比例尺");
@@ -85,6 +88,7 @@ void exportLayout(QWidget* host,const Project& project,const QString& name) {
     line->addWidget(done);line->addWidget(save);layout->addWidget(footer);
     auto read=[&] {
         Layout opt;
+        opt.annotation=annotation->text().trimmed();
         opt.title=heading->text().trimmed();opt.byline=byline->text().trimmed();
         opt.plain=format->currentIndex()>=2;opt.portrait=orientation->currentIndex()==1;
         opt.theme=style->currentIndex();opt.legend=legend->isChecked();opt.north=north->isChecked();
@@ -96,9 +100,9 @@ void exportLayout(QWidget* host,const Project& project,const QString& name) {
     int revision=0,started=0;
     auto schedule=[&] {
         bool plain=format->currentIndex()>=2;
-        settings->setRowVisible(0,!plain);group->setVisible(!plain);
+        settings->setRowVisible(0,!plain);annotation->setEnabled(legend->isChecked());group->setVisible(!plain);
         note->setText(plain?"以当前样式渲染为带坐标的 RGB 地图。要保存原始像元和所有波段，请用「栅格格式转换」。":
-                       "地图居中适配图框，边缘可能多出一些范围。比例尺依地图中心估算，指北针指向地图上方。");
+                       "地图居中适配图框，边缘可能多出一些范围。比例尺以图心估算，指北针指示图心真北。");
         size->setText(QString("输出长边约 %1 像素").arg(qRound(dpi->currentData().toDouble()*297./25.4)));
         status->setText("正在更新预览…");
         ++revision;
@@ -126,7 +130,7 @@ void exportLayout(QWidget* host,const Project& project,const QString& name) {
     });
     for(auto* cb:dialog.findChildren<QCheckBox*>())QObject::connect(cb,&QCheckBox::toggled,&dialog,schedule);
     for(auto* cb:dialog.findChildren<QComboBox*>())QObject::connect(cb,&QComboBox::currentIndexChanged,&dialog,schedule);
-    for(auto* input:{heading,byline})QObject::connect(input,&QLineEdit::textChanged,&dialog,schedule);
+    for(auto* input:{heading,byline,annotation})QObject::connect(input,&QLineEdit::textChanged,&dialog,schedule);
     QObject::connect(done,&QPushButton::clicked,&dialog,&QDialog::accept);
     QObject::connect(save,&QPushButton::clicked,&dialog,[&] {
         auto opt=read();

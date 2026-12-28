@@ -9,6 +9,13 @@ int main(int argc,char** argv) {
     initializeGis();
     try {
         QTemporaryDir tmp;
+        CHECK(!northAngle("",{}).has_value());
+        CHECK(!northAngle("4326",QPointF(0,90)).has_value());
+        CHECK(std::abs(northAngle("4326",{120,30}).value())<1e-9);
+        CHECK(std::abs(northAngle("32650",{210590.3467635361,3322575.9043847634}).value()-1.5010444528)<1e-6);
+        CHECK(std::abs(northAngle("32650",{789409.6532364639,3322575.9043847634}).value()+1.5010444528)<1e-6);
+        CHECK(std::abs(northAngle("3413",{-1547098.4775507383,-1547098.4775507383}).value()-45.)<1e-6);
+        CHECK(std::abs(northAngle("3031",{1393947.5396750532,1393947.5396750532}).value()-45.)<1e-6);
         auto demo=sampleProject(tmp.path());
         auto result=render(demo,{{832,720}});
         CHECK(result.errors.isEmpty() && result.cache.size()==11);

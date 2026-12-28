@@ -60,6 +60,13 @@ VectorData samplePoints(const RasterInfo& info, int band, const VectorData& poin
 void rasterize(const VectorData& data, const RasterInfo& reference, const QString& output,
                int field = -1, bool allTouched = false);
 // mode 可用 auto / rgb / gray / equalize / pseudo，单通道使用 red。
+struct RasterLegend {
+    QString caption;
+    QVector<QPair<QString,QColor>> items;
+    QVector<QColor> ramp;
+};
+RasterLegend rasterLegend(const RasterInfo& info,const RasterStyle& style);
+
 QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QString& mapCrs,
                     const QRectF& view, const QSize& size);
 // point 为原始坐标系，越界返回空数组，缺失像元返回 NaN。

@@ -2,6 +2,7 @@
 #include "core/context.h"
 #include <geodesic.h>
 #include <cmath>
+#include <numbers>
 #include <algorithm>
 
 namespace mygis {
@@ -153,6 +154,22 @@ VectorData subset(const VectorData& data, const QSet<int>& selected) {
     for (int i=0;i<data.features.size();++i)
         if (selected.contains(i)) out.features.append(data.features.at(i));
     return out;
+}
+
+std::optional<double> northAngle(const QString& crs,QPointF center) {
+    if(crs.isEmpty())return std::nullopt;
+    try {
+        auto ll=Transform(crs,"4326")(center);
+        if(!std::isfinite(ll.x())||!std::isfinite(ll.y())||std::abs(ll.y())>=89.9999999)return std::nullopt;
+        const double delta=std::min(.00001,(90-std::abs(ll.y()))/3);
+        Transform toMap("4326",crs);
+        auto a=toMap(ll-QPointF(0,delta));
+        auto b=toMap(ll+QPointF(0,delta));
+        auto v=b-a;
+        if(!std::isfinite(v.x())||!std::isfinite(v.y())||v.isNull())return std::nullopt;
+        return std::atan2(v.x(),v.y())*180/std::numbers::pi;
+    }catch(const Cancelled&){throw;}
+    catch(const std::exception&){return std::nullopt;}
 }
 
 double metersPerUnit(const QString& crs, QPointF origin) {

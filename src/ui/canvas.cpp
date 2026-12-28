@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QStackedLayout>
 #include <QWheelEvent>
 #include <QtConcurrent/QtConcurrentRun>
@@ -20,13 +21,19 @@ bool drawing(Mode mode) {
            mode==Mode::Line || mode==Mode::Polygon;
 }
 class Compass : public QWidget {
+    double angle=0;
 public:
-    explicit Compass(QWidget* parent):QWidget(parent) {setFixedSize(34,51);setAttribute(Qt::WA_TransparentForMouseEvents);}
+    void setAngle(std::optional<double> a){angle=a.value_or(0);setVisible(a.has_value());update();}
+    explicit Compass(QWidget* parent):QWidget(parent) {setFixedSize(54,57);hide();setAttribute(Qt::WA_TransparentForMouseEvents);}
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         QFont f("Segoe UI");f.setPixelSize(12);f.setBold(true);p.setFont(f);
-        p.setPen(QColor("#264750"));p.drawText(QRectF(0,0,34,15),Qt::AlignCenter,"N");
+        p.translate(27,29);p.rotate(angle);
+        p.save();p.translate(0,-20);p.rotate(-angle);
+        QPainterPath letter;letter.addText(-5,4,f,"N");
+        p.strokePath(letter,QPen(Qt::white,2.5));p.fillPath(letter,QColor("#264750"));
+        p.restore();p.translate(-17,-30);
         p.setPen(QPen(Qt::white,1.8));p.setBrush(QColor("#103840"));
         p.drawPolygon(QPolygonF{{17,16},{28,45},{17,38},{6,45}});
         p.setPen(Qt::NoPen);p.setBrush(QColor("#e9f4f2"));p.drawPolygon(QPolygonF{{17,21},{25,42},{17,37}});
@@ -96,6 +103,7 @@ Canvas::Canvas(Project& p,QWidget* parent) : QWidget(parent),project(p) {
         if (!next.image.isNull()) frame=std::move(next);
         else {frame.image={};frame.cache.clear();frame.errors=next.errors;}
         emit drawError(frame.errors.join("\n"));
+        static_cast<Compass*>(compass)->setAngle(frame.image.isNull()?std::nullopt:frame.trueNorth);
         emit scaleChanged(frame.metersPerPixel);
         update();
     });
@@ -139,7 +147,7 @@ void Canvas::beginDraw() {
     if(worker.isRunning()) return;
     started=wanted;
     if (project.layers.isEmpty()) {
-        frame={};emit scaleChanged(0);emit drawError({});update();return;
+        frame={};compass->hide();emit scaleChanged(0);emit drawError({});update();return;
     }
     const double dpr=devicePixelRatioF();
     RenderOptions options{size()*dpr,dpr};
@@ -186,7 +194,7 @@ void Canvas::setCursorForMode() {
 
 void Canvas::resizeEvent(QResizeEvent*) {
     nav->move(width()-nav->width()-15,78);
-    compass->move(width()-compass->width()-16,15);
+    compass->move(width()-compass->width()-6,13);
     redraw();
 }
 void Canvas::paintEvent(QPaintEvent*) {

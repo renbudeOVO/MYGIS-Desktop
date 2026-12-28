@@ -1,4 +1,5 @@
 #include "map/layout.h"
+#include "analysis/raster.h"
 #include "core/geo.h"
 #include "core/context.h"
 #include "core/output.h"
@@ -17,6 +18,7 @@ struct Key {
     QColor color;
     QString text;
     int kind=0;
+    QVector<QColor> ramp;
 };
 struct Page {
     QSize units;
@@ -34,7 +36,14 @@ QVector<Key> keys(const Project& project) {
         auto type=wkbFlatten(l.data.geometryType);
         int kind=l.raster?3:(type==wkbPoint||type==wkbMultiPoint)?1:(type==wkbLineString||type==wkbMultiLineString)?2:0;
         if(kind==1 && l.symbol.pointSize<=0 && l.symbol.labelField>=0)continue;
-        if(l.raster||l.symbol.palette.isEmpty()||l.symbol.classifyField<0)result<<Key{l.symbol.color,l.name,kind};
+        if(l.raster){
+            auto symbol=rasterLegend(l.image,l.rasterStyle);
+            result<<Key{{},l.name,-1};
+            if(!symbol.caption.isEmpty())result<<Key{{},symbol.caption,symbol.ramp.isEmpty()?-2:3,symbol.ramp};
+            for(const auto& item:symbol.items)result<<Key{item.second,item.first,0};
+            continue;
+        }
+        if(l.symbol.palette.isEmpty()||l.symbol.classifyField<0)result<<Key{l.symbol.color,l.name,kind};
         else {
             result<<Key{{},l.name,-1};
             for(int i=0;i<l.symbol.palette.size();++i)result<<Key{l.symbol.palette[i],legendCaption(l,i),kind};
@@ -74,18 +83,31 @@ Page prepare(const Project& scene,const Layout& opt,int edge) {
     p.crs=scene.crs.isEmpty()?"未定义坐标系":crsId(scene.crs);
     return p;
 }
-void drawLegend(QPainter& pen,const Page& page,bool portrait,const QColor& accent) {
+void drawLegend(QPainter& pen,const Page& page,const Layout& opt,const QColor& accent) {
     auto area=page.legend;
     pen.fillRect(area,QColor("#f4f7f6"));
     pen.save();pen.translate(area.topLeft());
     auto font=pen.font();
     font.setPixelSize(16);font.setBold(true);pen.setFont(font);pen.setPen(accent);
     pen.drawText(17,28,"图例");
-    int columns=portrait?3:1;
-    int capacity=(area.height()-47)/22;
+    int columns=opt.portrait?3:1;
+    int available=area.height();
+    if(!opt.annotation.trimmed().isEmpty()) {
+        font.setPixelSize(13);font.setBold(false);pen.setFont(font);
+        QRect note=opt.portrait?QRect(area.width()*2/3+10,14,area.width()/3-22,area.height()-20):
+                               QRect(15,area.height()-178,area.width()-30,168);
+        if(opt.portrait)columns=2;
+        else available=note.top()-10;
+        pen.setPen(QPen(QColor("#c8dbd6"),1));pen.drawLine(note.topLeft(),note.topRight());
+        font.setPixelSize(14);font.setBold(true);pen.setFont(font);pen.setPen(accent);
+        pen.drawText(note.adjusted(1,11,0,-2),Qt::AlignLeft|Qt::AlignTop,"地图说明");
+        font.setPixelSize(13);font.setBold(false);pen.setFont(font);pen.setPen(QColor("#435b60"));
+        pen.drawText(note.adjusted(1,39,0,-2),Qt::AlignTop|Qt::AlignLeft|Qt::TextWrapAnywhere,opt.annotation.trimmed());
+    }
+    int capacity=(available-47)/22;
     int rows=std::max(1,qMin(capacity,int(page.entries.size()+columns-1)/columns));
-    int spacing=std::min(31,(area.height()-48)/rows);
-    int colWidth=(area.width()-20)/columns;
+    int spacing=std::min(31,(available-48)/rows);
+    int colWidth=(area.width()-20)/(opt.portrait?3:1);
     int max=columns*capacity;
     for(int i=0;i<page.entries.size()&&i<max;++i) {
         const auto& entry=page.entries.at(i);
@@ -94,19 +116,24 @@ void drawLegend(QPainter& pen,const Page& page,bool portrait,const QColor& accen
             pen.setPen(QColor("#5b6b70"));
             pen.drawText(QPointF(x,y+4),QString("另有 %1 项").arg(page.entries.size()-max+1));break;
         }
-        font.setPixelSize(13);font.setBold(entry.kind<0);pen.setFont(font);
+        font.setPixelSize(13);font.setBold(entry.kind==-1);pen.setFont(font);
         pen.setPen(Qt::NoPen);pen.setBrush(entry.color);
         if(entry.kind==1)pen.drawEllipse(QPointF(x+10,y),5,5);
         else if(entry.kind==2) {
             pen.setPen(QPen(entry.color,3,Qt::SolidLine,Qt::RoundCap));pen.drawLine(QPointF(x,y+3),QPointF(x+20,y-3));
         } else if(entry.kind==3) {
-            QLinearGradient ramp(x,y,x+21,y);ramp.setColorAt(0,QColor("#307c85"));ramp.setColorAt(1,QColor("#e3bc78"));
-            pen.fillRect(QRectF(x,y-5,21,11),ramp);
+            if(entry.ramp.size()==3) {
+                for(int k=0;k<3;++k)pen.fillRect(QRectF(x+k*7,y-5,7,11),entry.ramp.at(k));
+            }else if(entry.ramp.size()>=2){
+                QLinearGradient ramp(x,y,x+33,y);
+                for(int k=0;k<entry.ramp.size();++k)ramp.setColorAt(k/double(entry.ramp.size()-1),entry.ramp[k]);
+                pen.fillRect(QRectF(x,y-5,33,11),ramp);
+            }
         }else if(entry.kind==0) {
             pen.setPen(QPen(entry.color.darker(110),1.));pen.drawRoundedRect(QRectF(x,y-5,21,11),1.5,1.5);
         }
         pen.setPen(QColor("#2c4147"));
-        int margin=entry.kind<0?0:31;
+        int margin=entry.kind<0?0:entry.kind==3&&entry.ramp.size()>3?39:31;
         pen.drawText(QRectF(x+margin,y-10,colWidth-8-margin,20),Qt::AlignLeft|Qt::AlignVCenter,
                      pen.fontMetrics().elidedText(entry.text,Qt::ElideRight,colWidth-12-margin));
     }
@@ -129,7 +156,7 @@ void paintPage(QPainter& pen,const Page& page,const Layout& opt,QSize pixels) {
     pen.drawText(QRect(65,27,w-111,53),Qt::AlignLeft|Qt::AlignVCenter,pen.fontMetrics().elidedText(title,Qt::ElideRight,w-112));
     pen.drawImage(m,page.drawn.image);
     pen.setBrush(Qt::NoBrush);pen.setPen(QPen(QColor("#c9d6d6"),1));pen.drawRect(m);
-    if(opt.legend)drawLegend(pen,page,opt.portrait,accent);
+    if(opt.legend)drawLegend(pen,page,opt,accent);
     if(opt.coordinates) {
         auto view=page.drawn.view;
         font.setPixelSize(11);font.setBold(false);pen.setFont(font);pen.setPen(QColor("#63747a"));
@@ -145,13 +172,17 @@ void paintPage(QPainter& pen,const Page& page,const Layout& opt,QSize pixels) {
                 (k==0?Qt::AlignRight:k==4?Qt::AlignLeft:Qt::AlignHCenter)|Qt::AlignVCenter,value);pen.restore();
         }
     }
-    if(opt.north) {
-        pen.save();pen.translate(m.right()-39,m.top()+50);
-        pen.setPen(Qt::NoPen);pen.setBrush(QColor(255,255,255,226));pen.drawRoundedRect(QRect(-21,-33,42,67),6,6);
+    if(opt.north && page.drawn.trueNorth) {
+        pen.save();pen.translate(m.right()-43,m.top()+44);
+        pen.setPen(Qt::NoPen);pen.setBrush(QColor(255,255,255,224));pen.drawEllipse(QPointF(0,0),34,34);
+        const auto angle=*page.drawn.trueNorth;
+        pen.rotate(angle);
         font.setPixelSize(14);font.setBold(true);pen.setFont(font);pen.setPen(ink);
-        pen.drawText(QRect(-18,-32,36,21),Qt::AlignCenter,"N");
-        pen.setBrush(ink);pen.drawPolygon(QPolygonF{{0,-11},{12,23},{0,15},{-12,23}});
-        pen.setPen(Qt::NoPen);pen.setBrush(Qt::white);pen.drawPolygon(QPolygonF{{0,-6},{9,19},{0,13}});
+        pen.save();pen.translate(0,-22);pen.rotate(-angle);
+        pen.drawText(QRect(-15,-10,30,20),Qt::AlignCenter,"N");
+        pen.restore();
+        pen.setBrush(ink);pen.drawPolygon(QPolygonF{{0,-12},{12,21},{0,13},{-12,21}});
+        pen.setPen(Qt::NoPen);pen.setBrush(Qt::white);pen.drawPolygon(QPolygonF{{0,-7},{9,17},{0,12}});
         pen.restore();
     }
     if(opt.scale && page.drawn.metersPerPixel>0) {

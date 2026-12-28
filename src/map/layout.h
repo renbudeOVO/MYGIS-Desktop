@@ -5,6 +5,7 @@ namespace mygis {
 struct Layout {
     QString title;
     QString byline;
+    QString annotation;
     bool portrait=false;
     bool legend=true;
     bool scale=true;

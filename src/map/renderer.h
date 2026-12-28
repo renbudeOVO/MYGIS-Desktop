@@ -2,6 +2,7 @@
 #include "core/model.h"
 #include "core/spatial_index.h"
 #include <QHash>
+#include <optional>
 #include <QImage>
 #include <QTransform>
 
@@ -19,6 +20,7 @@ struct Frame {
     QStringList errors;
     DisplayCache cache;
     double metersPerPixel=0;
+    std::optional<double> trueNorth;
 };
 struct RenderOptions {
     QSize size;

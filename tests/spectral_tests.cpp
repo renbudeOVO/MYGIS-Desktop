@@ -52,6 +52,12 @@ void local(const QDir& dir) {
     RasterJob k;k.op="kmeans";k.classes=2;
     auto clusters=readRaster(save(f,k,dir,"聚类"));
     auto counts=clusters.analysis["counts"].toArray();
+    auto display=rasterLegend(clusters,{});
+    CHECK(display.items.size()==2&&display.items.first().second.name()==clusters.analysis["colors"].toArray().first().toString());
+    RasterStyle style;style.mode="pseudo";style.stretch="manual";style.minimum=-1;style.maximum=1;
+    auto ramp=rasterLegend(out,style);
+    CHECK(ramp.ramp.size()==17&&ramp.caption.contains("-1"));
+    CHECK(rasterLegend(a,{}).caption.contains("1 / 2 / 3"));
     CHECK(clusters.categorical&&clusters.noData.first()==0&&clusters.type=="Byte"&&counts.size()==2);
     CHECK(counts[0].toInt()==32&&counts[1].toInt()==30&&rasterStats(clusters,1).count==62);
     CHECK(sampleRaster(clusters,at(f,7,7))[0]==1&&sampleRaster(clusters,at(f,0,0))[0]==2);

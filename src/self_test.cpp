@@ -106,7 +106,35 @@ int selfTest(QApplication& app,const QString& report) {
         const auto& frame=window.map()->currentFrame();
         if(frame.image.isNull() || !frame.errors.isEmpty())problem("地图绘制失败。"+frame.errors.join("\n"));
         if(!window.grab().save(folder.filePath("主窗口.png")))problem("无法保存窗口快照。");
-        window.close();status["ok"]=true;
+        window.close();
+        QJsonArray opened;
+        const auto extra=app.arguments().mid(3);
+        for(int i=0;i<extra.size();++i) {
+            const auto pathArg=QFileInfo(extra.at(i));
+            if(!pathArg.isFile()||pathArg.suffix().compare("mygis",Qt::CaseInsensitive)!=0)
+                problem("自检附加参数需要指向有效的 .mygis 工程。");
+            const auto scene=readProject(pathArg.absoluteFilePath());
+            if(!scene.sourceWarnings.isEmpty())problem(scene.sourceWarnings.join("\n"));
+            if(scene.layers.isEmpty())problem("待检工程为空。");
+            MainWindow check;check.setAttribute(Qt::WA_DontShowOnScreen);check.resize(1440,900);check.show();
+            check.start({pathArg.absoluteFilePath()},false);
+            elapsed.restart();
+            do {
+                app.processEvents(QEventLoop::AllEvents,40);
+                QThread::msleep(8);
+                if(elapsed.elapsed()>45000)problem("附加工程绘制超时。");
+            }while(!check.map()->idle()||elapsed.elapsed()<260);
+            const auto& shown=check.map()->currentFrame();
+            if(check.state().layers.size()!=scene.layers.size()||shown.image.isNull()||!shown.errors.isEmpty())
+                problem("重开附加工程失败。"+shown.errors.join("\n"));
+            const auto snap=QString("工程_%1.png").arg(i+1);
+            if(!check.grab().save(folder.filePath(snap)))problem("保存工程截图失败。");
+            opened<<QJsonObject{{"name",pathArg.fileName()},{"layers",scene.layers.size()},
+                               {"snapshot",snap},{"milliseconds",elapsed.elapsed()}};
+            check.close();
+        }
+        status["additionalProjects"]=opened;
+        status["ok"]=true;
     }catch(const std::exception& e) {
         status["ok"]=false;status["message"]=QString::fromUtf8(e.what());
     }
