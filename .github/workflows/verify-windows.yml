@@ -1,0 +1,78 @@
+name: Verify Windows downloads
+
+# On-demand only. No automatic publishing, credentials or access to private datasets.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Published version without the v prefix'
+        required: true
+        type: string
+        default: '2.0.0'
+      checksum_sha256:
+        description: 'Expected SHA-256 of SHA256SUMS.txt from the original build'
+        required: true
+        type: string
+      build_source:
+        description: 'Also compile the checked-out source and run its regression tests'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Install-free download (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download as a public user and verify both editions
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ inputs.version }}
+          CHECKSUM_DIGEST: ${{ inputs.checksum_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:APP_VERSION
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:CHECKSUM_DIGEST -notmatch '^[a-f0-9]{64}$') {
+              throw 'Invalid release version or checksum'
+          }
+          $base = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v$version"
+          $downloads = Join-Path $env:RUNNER_TEMP 'MYGIS 下载'
+          $output = Join-Path $env:RUNNER_TEMP '用户测试'
+          $null = New-Item -ItemType Directory -Path $downloads
+          $ProgressPreference = 'SilentlyContinue'
+          foreach ($file in @('SHA256SUMS.txt', "MYGIS-$version-Windows-x64.exe", "MYGIS-$version-Windows-x64.zip")) {
+              Invoke-WebRequest -Uri "$base/$file" -OutFile (Join-Path $downloads $file) -MaximumRetryCount 2 -RetryIntervalSec 4
+          }
+          .\scripts\verify-release.ps1 -Downloads $downloads -Reports $output -Version $version -ChecksumDigest $env:CHECKSUM_DIGEST
+
+  build:
+    name: Build and test source on a clean runner
+    if: ${{ inputs.build_source }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install the locked development SDK
+        shell: pwsh
+        run: |
+          $conda = Join-Path $env:CONDA 'Scripts\conda.exe'
+          .\scripts\setup-sdk.ps1 -Conda $conda
+      - name: Compile and run all CTest groups
+        shell: pwsh
+        run: |
+          .\build.cmd
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\test.cmd -j 2
+          exit $LASTEXITCODE

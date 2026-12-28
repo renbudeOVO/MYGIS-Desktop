@@ -37,7 +37,19 @@ python scripts\package.py --output dist\2.0.0
 
 打包脚本要求空输出目录，解析主程序、Qt 插件、GDAL 驱动的 DLL 依赖，校验 Microsoft 运行库的 SHA-256、数字签名和版本，并写入组件清单和许可。输出包括完整便携目录、ZIP、单文件 EXE、依赖源码包和 `SHA256SUMS.txt`。单文件版使用 Windows 压缩 API 将便携目录嵌入启动器资源，在首次启动时写入当前用户的本地应用数据目录。可用 `--stage-only` 仅生成便携目录。
 
-### 自定义路径
+## 验证发行附件
+
+在 PowerShell 7 中指定包含 EXE、ZIP 和校验文件的目录，再指定一个尚不存在的报告目录。运行前应从可信来源独立核对 `SHA256SUMS.txt` 的哈希。`-ChecksumDigest` 可传入原始构建时记录的该文件 SHA-256。
+
+```powershell
+.\scripts\verify-release.ps1 -Downloads .\dist\2.0.0 -Reports .\build\release-check
+```
+
+脚本把测试进程的 PATH 限制在 Windows 目录，故意设置冲突的 Qt、PROJ 和 GDAL 路径。它分别启动单文件版两次和解压后的便携版，校验地图绘制和分析结果，逐文件比对两版内容，并检查缺少运行库时便携入口能否报告失败。报告包含解压目录及用于检查的样本，可在核验后移除。单文件版按正常方式保留当前用户的运行库缓存。
+
+仓库维护者可在 [Verify Windows downloads](../.github/workflows/verify-windows.yml) 中手动输入版本号及校验文件的 SHA-256，从两个独立的 Windows 环境验证公开下载。勾选 `build_source` 可额外验证所选分支或标签的源码编译与回归测试。该流程只读，不执行发布。
+
+## 自定义路径
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
