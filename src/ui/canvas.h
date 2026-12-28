@@ -1,6 +1,7 @@
 #pragma once
 #include "core/context.h"
 #include "map/renderer.h"
+#include "map/snap.h"
 #include <QWidget>
 #include <QTimer>
 #include <QFutureWatcher>
@@ -8,6 +9,7 @@
 
 class QComboBox;
 class QLabel;
+class QToolButton;
 namespace mygis {
 enum class Mode { Explore,Pan,Select,Distance,Area,Point,Line,Polygon,Clip,Vertex,Route };
 Geometry pathGeometry(const QPolygonF& shape,Mode mode);
@@ -27,6 +29,15 @@ class Canvas : public QWidget {
     bool panning=false,dragging=false,space=false,finished=false;
     QWidget* nav;
     QWidget* compass;
+    QWidget* editAssist=nullptr;
+    QComboBox* snapMode=nullptr;
+    QLabel* editCaption=nullptr;
+    QToolButton* finishPath=nullptr;
+    std::optional<Candidate> snapped;
+    void syncEditTools();
+    void updateSnap(Qt::KeyboardModifiers modifiers);
+    void paintSnap(QPainter& painter) const;
+    QPointF cursorPoint() const;
     QString measurement;
     QWidget* measureBox=nullptr;
     QComboBox* measureUnit=nullptr;
@@ -44,6 +55,7 @@ class Canvas : public QWidget {
 public:
     explicit Canvas(Project& p,QWidget* parent=nullptr);
     ~Canvas() override;
+    void buildEditTools();
     void redraw(bool immediate=false);
     void reset();
     void fit(const QRectF& extent,double padding=.08);
@@ -64,6 +76,7 @@ signals:
     void clipRect(QRectF extent);
     void measurementLayer(VectorData data,QString caption);
     void routePoints(QPolygonF stops);
+    void vertexEdit(QPointF position,double radius,bool insert);
     void vertexMove(QPointF from,QPointF to,double radius);
     void message(QString text);
     void drawError(QString text);

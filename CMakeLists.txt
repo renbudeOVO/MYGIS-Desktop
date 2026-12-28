@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/map/snap.cpp
   src/analysis/registration.cpp
   src/analysis/verify.cpp
   src/analysis/quality.cpp
@@ -59,6 +60,7 @@ target_link_libraries(mygis_core PUBLIC Qt6::Core Qt6::Gui ${GDAL_LIB} ${PROJ_LI
 
 add_library(mygis_ui STATIC
   src/ui/widgets.cpp
+  src/ui/canvas_edit.cpp
   src/ui/registration.cpp
   src/ui/window_attributes.cpp
   src/ui/table_import.cpp

@@ -119,6 +119,7 @@ class MainWindow final: public QMainWindow {
     void command(const QString& action);
     void beginDraw(Mode mode);
     void newFeature(Geometry g);
+    void editVertex(QPointF point,double radius,bool insert);
     void moveVertex(QPointF from,QPointF to,double radius);
     void deleteSelection();
     void editField(QUuid layer,int row,int col,QVariant value);

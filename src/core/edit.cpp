@@ -1,77 +1,167 @@
 #include "core/edit.h"
 #include "core/context.h"
 #include "core/vector_io.h"
-#include <QLineF>
+#include <cmath>
+#include <functional>
 #include <algorithm>
 
 namespace mygis {
 namespace {
-struct VertexVisitor {
-    QVector<QPointF> points;
-    int target=-1;
-    QPointF destination;
-    int index=0;
-    void point(OGRPoint& pt) {
-        if(target<0)points.append({pt.getX(),pt.getY()});
-        else if(index==target) {pt.setX(destination.x());pt.setY(destination.y());}
-        ++index;
+// Every search returns a location in one part of the cloned geometry. Do not
+// join the end of a ring to its hole or to the next part of a multipart line.
+template <class PointFn,class LineFn>
+void parts(OGRGeometry* g,const PointFn& point,const LineFn& line) {
+    if(!g||g->IsEmpty())return;
+    switch(wkbFlatten(g->getGeometryType())){
+    case wkbPoint:point(g->toPoint());return;
+    case wkbLineString:{
+        auto* ls=g->toLineString();
+        line(ls,ls->getNumPoints()>2&&ls->get_IsClosed());return;
     }
-    void line(OGRLineString* g,bool ring) {
-        int count=g->getNumPoints();
-        if(ring && count>1)--count;
-        for(int i=0;i<count;++i) {
-            OGRPoint pt;g->getPoint(i,&pt);
-            bool replace=index==target;
-            point(pt);
-            if(replace) {
-                g->setPoint(i,&pt);
-                if(ring && !i)g->setPoint(count,&pt);
-            }
-        }
+    case wkbPolygon:{
+        auto* polygon=g->toPolygon();
+        if(auto* ring=polygon->getExteriorRing())line(ring,true);
+        for(int i=0;i<polygon->getNumInteriorRings();++i)line(polygon->getInteriorRing(i),true);
+        return;
     }
-    void visit(OGRGeometry* g) {
-        if(!g || g->IsEmpty())return;
-        switch(wkbFlatten(g->getGeometryType())) {
-        case wkbPoint:point(*g->toPoint());break;
-        case wkbLineString:line(g->toLineString(),false);break;
-        case wkbPolygon: {
-            auto* p=g->toPolygon();
-            line(p->getExteriorRing(),true);
-            for(int i=0;i<p->getNumInteriorRings();++i)line(p->getInteriorRing(i),true);
-            break;
-        }
-        case wkbMultiPoint:case wkbMultiLineString:case wkbMultiPolygon:case wkbGeometryCollection: {
-            auto* c=g->toGeometryCollection();
-            for(int i=0;i<c->getNumGeometries();++i)visit(c->getGeometryRef(i));
-            break;
-        }
-        default:problem("该几何类型暂不支持移动顶点。");
-        }
+    case wkbMultiPoint:case wkbMultiLineString:case wkbMultiPolygon:case wkbGeometryCollection:{
+        auto* c=g->toGeometryCollection();
+        for(int i=0;i<c->getNumGeometries();++i)parts(c->getGeometryRef(i),point,line);
+        return;
     }
+    default:problem("当前几何类型暂不支持编辑顶点，请先转换为普通点、线或面。");
+    }
+}
+QPointF pos(OGRLineString* line,int index){return {line->getX(index),line->getY(index)};}
+
+struct Hit {
+    OGRPoint* dot=nullptr;
+    OGRLineString* line=nullptr;
+    bool closed=false;
+    int index=-1; // segment start for edge queries
+    double fraction=0;
+    QPointF location;
 };
+Hit locate(OGRGeometry* g,QPointF query,double tolerance,bool edge,const Transform* display=nullptr){
+    if(tolerance<0||!std::isfinite(tolerance))problem("捕捉距离无效。");
+    auto translate=[&](QPointF p){return display?(*display)(p):p;};
+    Hit hit;
+    double limit=tolerance*tolerance;
+    auto test=[&](Hit candidate) {
+        auto d=candidate.location-query;
+        double value=QPointF::dotProduct(d,d);
+        if(value<=limit && (value<limit||hit.index<0)){limit=value;hit=candidate;}
+    };
+    parts(g,[&](OGRPoint* p) {
+        if(!edge)test(Hit{p,nullptr,false,0,0,translate({p->getX(),p->getY()})});
+    },[&](OGRLineString* line,bool closed){
+        int n=line->getNumPoints();
+        if(!n)return;
+        auto a=translate(pos(line,0));
+        if(!edge)test(Hit{nullptr,line,closed,0,0,a});
+        for(int i=1;i<n;++i){
+            auto b=translate(pos(line,i));
+            if(edge){
+                auto v=b-a;
+                double denom=QPointF::dotProduct(v,v);
+                if(denom>0){
+                    double t=std::clamp(QPointF::dotProduct(query-a,v)/denom,0.,1.);
+                    test(Hit{nullptr,line,closed,i-1,t,a+t*v});
+                }
+            }else if(!closed||i<n-1)test(Hit{nullptr,line,closed,i,0,b});
+            a=b;
+        }
+    });
+    return hit;
+}
+enum class Edit {Move,Insert,Remove};
+Geometry edited(const Geometry& g,const QString& source,const QString& map,QPointF where,
+                double radius,Edit action,const std::function<void(Hit)>& change){
+    if(!present(g))problem("该记录没有可编辑的几何。");
+    auto result=owned(g->clone());
+    Transform display(source,map);
+    const bool edge=action==Edit::Insert;
+    auto hit=locate(result.get(),where,radius,edge,&display);
+    if(hit.index<0)problem(edge?"未找到边线。请双击线或面上的一段边。":"没有命中顶点，请在白色节点上操作。");
+    change(hit);
+    if(!present(result)||!result->IsValid())
+        problem("此操作会产生无效几何，已保留原状。请检查边界交叉、重叠或孔洞位置。");
+    boundsOf(result);
+    return result;
+}
+void checked(bool ok){if(!ok)problem("无法更新顶点，原要素保持不变。");}
+void move(OGRLineString* line,int i,QPointF p){
+    OGRPoint pt;line->getPoint(i,&pt);
+    pt.setX(p.x());pt.setY(p.y());checked(line->setPoint(i,&pt));
+}
+void validateNeighbors(OGRLineString* line,int i,bool closed){
+    int last=line->getNumPoints()-1;
+    auto p=pos(line,i);
+    if((i&&p==pos(line,i-1))||(i<last&&p==pos(line,i+1))||(!i&&closed&&p==pos(line,last-1)))
+        problem("相邻顶点将重合。可右击删除多余顶点。");
+}
 }
 QVector<QPointF> vertices(const Geometry& geom) {
-    VertexVisitor visitor;
-    visitor.visit(geom.get());
-    return visitor.points;
+    QVector<QPointF> points;
+    parts(geom.get(),[&](OGRPoint* p){points<<QPointF(p->getX(),p->getY());},
+       [&](OGRLineString* line,bool closed){
+           for(int i=0;i<line->getNumPoints()-(closed?1:0);++i)points<<pos(line,i);
+       });
+    return points;
+}
+std::optional<QPointF> nearestLocation(const Geometry& geom,QPointF q,double tolerance,bool edge){
+    auto found=locate(geom.get(),q,tolerance,edge);
+    if(found.index<0)return std::nullopt;
+    return found.location;
 }
 Geometry shiftedVertex(const Geometry& geom,const QString& source,const QString& map,
                        QPointF start,QPointF end,double tolerance) {
-    if(!present(geom))problem("该记录没有可编辑的几何。");
-    const auto coords=vertices(geom);
-    Transform display(source,map);
-    VertexVisitor visitor;
-    for(int i=0;i<coords.size();++i) {
-        double d=QLineF(display(coords[i]),start).length();
-        if(d<=tolerance) {tolerance=d;visitor.target=i;}
-    }
-    if(visitor.target<0)problem("没有命中顶点，请从白色节点开始拖动。");
-    visitor.destination=Transform(map,source)(end);
-    auto result=owned(geom->clone());
-    visitor.visit(result.get());
-    if(!result->IsValid())problem("移动会产生无效几何，已保留原顶点。请检查边界交叉、重叠或孔洞位置。");
-    boundsOf(result);
-    return result;
+    return edited(geom,source,map,start,tolerance,Edit::Move,[&](Hit hit){
+        auto destination=Transform(map,source)(end);
+        if(!std::isfinite(destination.x())||!std::isfinite(destination.y()))problem("目标坐标无效。");
+        if(!source.isEmpty()&&parseCrs(source).IsGeographic()&&std::abs(destination.y())>90)
+            problem("纬度超出了有效范围。");
+        if(hit.dot){hit.dot->setX(destination.x());hit.dot->setY(destination.y());return;}
+        move(hit.line,hit.index,destination);
+        if(hit.closed&&hit.index==0)move(hit.line,hit.line->getNumPoints()-1,destination);
+        validateNeighbors(hit.line,hit.index,hit.closed);
+    });
+}
+Geometry insertedVertex(const Geometry& geom,const QString& source,const QString& map,
+                        QPointF position,double tolerance){
+    return edited(geom,source,map,position,tolerance,Edit::Insert,[&](Hit hit){
+        auto* line=hit.line;int i=hit.index;double t=hit.fraction;
+        if(t<=1e-9||t>=1.-1e-9)problem("这里已有顶点。请在两个顶点之间双击。");
+        // Preserve the segment in its native CRS and interpolate every
+        // ordinate, including a measured line's station and elevation.
+        OGRPoint newPoint;line->getPoint(i,&newPoint);
+        auto p=pos(line,i)+(pos(line,i+1)-pos(line,i))*t;
+        newPoint.setX(p.x());newPoint.setY(p.y());
+        if(line->Is3D())newPoint.setZ(std::lerp(line->getZ(i),line->getZ(i+1),t));
+        if(line->IsMeasured())newPoint.setM(std::lerp(line->getM(i),line->getM(i+1),t));
+        int n=line->getNumPoints();checked(line->setNumPoints(n+1));
+        for(int j=n;j>i+1;--j){
+            OGRPoint pt;line->getPoint(j-1,&pt);checked(line->setPoint(j,&pt));
+        }
+        checked(line->setPoint(i+1,&newPoint));
+        validateNeighbors(line,i+1,hit.closed);
+    });
+}
+Geometry removedVertex(const Geometry& geom,const QString& source,const QString& map,
+                       QPointF position,double tolerance){
+    return edited(geom,source,map,position,tolerance,Edit::Remove,[&](Hit hit){
+        if(!hit.line)problem("点要素请用「删除选中要素」处理。");
+        auto* line=hit.line;
+        if(hit.closed&&line->getNumPoints()<=4)problem("闭合边界至少需要三个不同的顶点。");
+        if(line->getNumPoints()<=2)problem("线至少需要两个不同的顶点。");
+        int index=hit.index;
+        checked(line->removePoint(index));
+        if(hit.closed&&!index) {
+            OGRPoint first;line->getPoint(0,&first);
+            checked(line->setPoint(line->getNumPoints()-1,&first));
+        }
+        validateNeighbors(line,std::max(0,index-1),hit.closed);
+    });
 }
 void addAttribute(VectorData& records,Field field,const QVariant& initial) {
     field.name=field.name.trimmed();

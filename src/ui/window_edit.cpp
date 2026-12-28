@@ -20,10 +20,10 @@ void MainWindow::beginDraw(Mode mode) {
         if(!l||l->raster)problem("请先选择一个矢量图层。");
         if(!l->visible||l->opacity==0)problem("请先显示选中的图层，确保能看见编辑位置。");
         if(mode==Mode::Vertex) {
-            if(l->selected.size()!=1)problem("请先用「识别」选中一个要素，再选择移动顶点。");
+            if(l->selected.size()!=1)problem("请先用「识别」选中一个要素，再选择编辑顶点。");
             int i=*l->selected.cbegin();
             if(vertices(l->data.features.at(i).geom).isEmpty())problem("此要素没有几何，无法编辑顶点。");
-            setMode(mode);notify("从白色顶点拖动，按 Esc 完成。");return;
+            setMode(mode);notify("拖动白色顶点 · 双击边线插点 · 右击顶点删除 · Esc 完成",5500);return;
         }
         if(OGR_GT_HasZ(l->data.geometryType)||OGR_GT_HasM(l->data.geometryType))
             problem("当前图层包含高程或测量值。请新建二维图层绘制。");
@@ -80,10 +80,23 @@ void MainWindow::newFeature(Geometry shape) {
         hint("已添加要素   ·   F6 填写属性，Esc 结束绘制，Ctrl+Z 撤销");
     });
 }
+void MainWindow::editVertex(QPointF position,double radius,bool insert) {
+    guard(this,[&] {
+        const auto* l=active();
+        if(!l||l->raster||!l->visible||l->opacity<=0||l->selected.size()!=1)
+            problem("请显示图层并选择一个要素。");
+        int i=*l->selected.cbegin();
+        const auto& g=l->data.features.at(i).geom;
+        auto replacement=insert?insertedVertex(g,l->crs(),project.crs,position,radius):
+                                removedVertex(g,l->crs(),project.crs,position,radius);
+        changeLayer(insert?"插入顶点":"删除顶点",[&](Layer& x){x.data.features[i].geom=replacement;x.embedded=true;});
+        hint(QString(insert?"已插入顶点":"已删除顶点")+"   ·   Ctrl+Z 撤销   ·   Esc 结束");
+    });
+}
 void MainWindow::moveVertex(QPointF from,QPointF to,double radius) {
     guard(this,[&] {
         const auto* l=active();
-        if(!l || !l->visible || l->selected.size()!=1)problem("请显示图层并选择一个要素。");
+        if(!l || l->raster || !l->visible || l->opacity<=0 || l->selected.size()!=1)problem("请显示图层并选择一个要素。");
         int i=*l->selected.cbegin();
         auto geom=shiftedVertex(l->data.features.at(i).geom,l->crs(),project.crs,from,to,radius);
         changeLayer("移动顶点",[&](Layer& x){x.data.features[i].geom=geom;x.embedded=true;});

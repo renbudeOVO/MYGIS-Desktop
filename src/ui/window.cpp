@@ -128,10 +128,10 @@ void MainWindow::setupToolbar(QVBoxLayout* root) {
     separator();
     mode(Mode::Distance,"ruler","测距");mode(Mode::Area,"area","测面");
     separator();
-    auto* edit=tool("edit","编辑","创建要素、移动顶点或删除选择");
+    auto* edit=tool("edit","编辑","创建要素、编辑顶点或删除选择");
     auto* popup=new QMenu(edit);
     menuActions(popup,{{"point","新建点图层","point"},{"line","新建线图层","line"},{"polygon","新建面图层","polygon"},
-       {},{"plus","向当前图层追加要素","append"},{"edit","移动选中要素的顶点","vertex"},
+       {},{"plus","向当前图层追加要素","append"},{"edit","编辑顶点 · 增删与移动","vertex"},
        {"trash","删除选中要素     Del","delete"},{"remove","清除选择","clear"}});
     edit->setMenu(popup);edit->setPopupMode(QToolButton::InstantPopup);line->addWidget(edit);toolbar<<edit;
     auto* back=tool("undo",{},"撤销  Ctrl+Z");auto* forward=tool("redo",{},"重做  Ctrl+Y");
@@ -155,7 +155,7 @@ void MainWindow::setupBody(QVBoxLayout* root) {
     vertical=new QSplitter(Qt::Vertical);vertical->setHandleWidth(3);vertical->setChildrenCollapsible(false);
     horizontal=new QSplitter(Qt::Horizontal);horizontal->setChildrenCollapsible(false);horizontal->setHandleWidth(2);
     layers=new LayersPane(project);tools=new Toolbox;
-    canvas=new Canvas(project);
+    canvas=new Canvas(project);canvas->buildEditTools();
     horizontal->addWidget(layers);horizontal->addWidget(canvas);horizontal->addWidget(tools);
     horizontal->setStretchFactor(1,1);horizontal->setSizes({253,900,302});
     table=new AttributePane;
@@ -253,6 +253,7 @@ void MainWindow::signalsAndKeys() {
     connect(canvas,&Canvas::selection,this,&MainWindow::select);
     connect(canvas,&Canvas::sample,this,&MainWindow::inspectPixel);
     connect(canvas,&Canvas::sketch,this,&MainWindow::newFeature);
+    connect(canvas,&Canvas::vertexEdit,this,&MainWindow::editVertex);
     connect(canvas,&Canvas::vertexMove,this,&MainWindow::moveVertex);
     connect(canvas,&Canvas::measurementLayer,this,[this](VectorData measured,QString label){
         guard(this,[&] {

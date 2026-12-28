@@ -86,7 +86,7 @@ QString instruction(Mode mode) {
     case Mode::Line:case Mode::Polygon:return "单击绘制 · 双击或回车完成 · 右键撤回";
     case Mode::Clip:return "在地图上拖框选择裁剪范围";
     case Mode::Route:return "点起点和终点 · Shift 加途经点 · 右键撤回 · Esc 退出";
-    case Mode::Vertex:return "拖动选中要素的顶点，Esc 退出编辑";
+    case Mode::Vertex:return "拖动顶点 · 双击边线插点 · 右击顶点删除 · Ctrl 临时捕捉";
     }
     return {};
 }
@@ -139,7 +139,7 @@ QPointF Canvas::world(QPointF pos) const {
     return toScreen(view(),size()).inverted().map(pos);
 }
 void Canvas::redraw(bool immediate) {
-    ++wanted;
+    snapped.reset();++wanted;
     if (cancel) cancel->stop=true;
     debounce.start(immediate?0:65);update();
 }
@@ -176,14 +176,14 @@ void Canvas::zoom(double factor) {
 }
 void Canvas::setMode(Mode next) {
     clearSketch();
-    mode=next;
+    mode=next;syncEditTools();
     setCursorForMode();
     setFocus();
     emit message(instruction(mode));
 }
 void Canvas::clearSketch() {
     shape.clear();measurement.clear();measureData={};finished=false;
-    measureBox->hide();update();
+    snapped.reset();measureBox->hide();syncEditTools();update();
 }
 void Canvas::setCursorForMode() {
     if (panning) setCursor(Qt::ClosedHandCursor);
@@ -193,6 +193,7 @@ void Canvas::setCursorForMode() {
 }
 
 void Canvas::resizeEvent(QResizeEvent*) {
+    syncEditTools();
     nav->move(width()-nav->width()-15,78);
     compass->move(width()-compass->width()-6,13);
     redraw();
@@ -214,10 +215,12 @@ void Canvas::paintEvent(QPaintEvent*) {
         p.setBrush(QColor(10,144,128,32));p.setPen(QPen(QColor("#088578"),1.5,Qt::DashLine));
         p.drawRect(QRectF(anchor,mouse).normalized());
     }
+    auto cursorScreen=snapped?tx.map(snapped->position):mouse;
     if(mode==Mode::Vertex) {
         auto draw=frame.cache.value(project.active);
         if(draw)for(const auto& layer:std::as_const(project.layers)) {
-            if(layer.id!=project.active || !layer.visible || layer.selected.size()!=1)continue;
+            if(layer.id!=project.active||!layer.visible||layer.opacity<=0||layer.selected.size()!=1||
+               draw->source.features.constData()!=layer.data.features.constData())continue;
             int i=*layer.selected.cbegin();
             if(i<0||i>=draw->map.features.size())continue;
             p.setPen(QPen(QColor("#db582a"),1.5));p.setBrush(Qt::white);
@@ -231,11 +234,11 @@ void Canvas::paintEvent(QPaintEvent*) {
         }
     }
     if(mode==Mode::Vertex && dragging && !panning) {
-        p.setPen(QPen(QColor("#e16e37"),2,Qt::DashLine));p.drawLine(anchor,mouse);
+        p.setPen(QPen(QColor("#e16e37"),2,Qt::DashLine));p.drawLine(anchor,cursorScreen);
     }
     if(!shape.isEmpty()) {
         auto points=tx.map(shape);
-        if (!finished && !panning) points << mouse;
+        if (!finished && !panning) points << cursorScreen;
         p.setPen(QPen(QColor("#ed642c"),2.4,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
         p.setBrush(QColor(245,122,56,62));
         if(mode==Mode::Route)p.setPen(QPen(QColor("#37596b"),1.4,Qt::DashLine));
@@ -256,6 +259,7 @@ void Canvas::paintEvent(QPaintEvent*) {
             p.setPen(Qt::white);p.drawText(area,Qt::AlignCenter,measurement);
         }
     }
+    paintSnap(p);
 }
 
 
@@ -264,7 +268,7 @@ void Canvas::hit(QPointF screen,Qt::KeyboardModifiers keys) {
     const bool boxSelect=mode==Mode::Select && (anchor-screen).manhattanLength()>5;
     const auto point=world(screen);
     auto find=[&](const Layer& l)->bool {
-        if(!l.visible) return false;
+        if(!l.visible||l.opacity<=0) return false;
         if(l.raster) {
             if(mode==Mode::Explore && layerExtent(l,project.crs).contains(point)) {
                 emit sample(l.id,point);return true;
@@ -298,7 +302,7 @@ void Canvas::track() {
     if(!finished)measureBox->hide();
     measureData={};
     auto sample=shape;
-    if(!finished && (sample.isEmpty() || sample.last()!=world(mouse))) sample << world(mouse);
+    if(!finished && (sample.isEmpty() || sample.last()!=cursorPoint())) sample << cursorPoint();
     if (sample.size()<2 || (mode==Mode::Area && sample.size()<3)) {measurement.clear();return;}
     try {
         auto geom=pathGeometry(sample,mode);
@@ -381,7 +385,7 @@ void Canvas::acceptSketch() {
     try {
         auto g=pathGeometry(shape,mode);
         if(mode==Mode::Area||mode==Mode::Distance) {
-            finished=true;track();emit message(measurement+"   ·   单击重新测量");update();
+            finished=true;snapped.reset();syncEditTools();track();emit message(measurement+"   ·   单击重新测量");update();
         } else {clearSketch();emit sketch(g);}
     } catch(const std::exception& e) {emit message(QString::fromUtf8(e.what()));}
 }
@@ -389,7 +393,8 @@ void Canvas::acceptSketch() {
 void Canvas::mousePressEvent(QMouseEvent* e) {
     setFocus();anchor=mouse=e->position();startView=view();
     if (e->button()==Qt::RightButton) {
-        if(!shape.isEmpty()) {shape.removeLast();finished=false;track();update();}
+        if(mode==Mode::Vertex){emit vertexEdit(world(mouse),9.*view().width()/width(),false);return;}
+        if(!shape.isEmpty()) {shape.removeLast();finished=false;syncEditTools();track();update();}
         return;
     }
     dragging=e->button()==Qt::LeftButton || e->button()==Qt::MiddleButton;
@@ -405,7 +410,10 @@ void Canvas::mouseMoveEvent(QMouseEvent* e) {
         project.view=startView.translated(-delta.x()*startView.width()/width(),delta.y()*startView.height()/height());
         setCursorForMode();
     }
-    emit positionChanged(world(mouse));
+    const bool prior=snapped.has_value();
+    updateSnap(e->modifiers());
+    emit positionChanged(cursorPoint());
+    if(prior||snapped)update();
     if (!panning && !shape.isEmpty() && !finished) track();
     if(dragging||!shape.isEmpty())update();
 }
@@ -418,7 +426,8 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
     if (mode==Mode::Select || mode==Mode::Explore) hit(mouse,e->modifiers());
     else if(drawing(mode)) {
         if (finished) clearSketch();
-        auto point=world(mouse);
+        updateSnap(e->modifiers());
+        auto point=cursorPoint();
         if(shape.isEmpty()||shape.back()!=point) shape<<point;
         if(mode==Mode::Point)acceptSketch();
         else track();
@@ -430,12 +439,16 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
     } else if(mode==Mode::Clip) {
         auto r=QRectF(world(anchor),world(mouse)).normalized();
         if(r.isValid()) emit clipRect(r);else emit message("请按住鼠标左键拖出裁剪范围。");
-    } else if(mode==Mode::Vertex && anchor!=mouse) emit vertexMove(world(anchor),world(mouse),10.*view().width()/width());
+    } else if(mode==Mode::Vertex && (anchor-mouse).manhattanLength()>1) {
+        dragging=true;updateSnap(e->modifiers());dragging=false;auto point=cursorPoint();snapped.reset();
+        emit vertexMove(world(anchor),point,10.*view().width()/width());
+    }
     update();
 }
 void Canvas::mouseDoubleClickEvent(QMouseEvent* e) {
     if (e->button()!=Qt::LeftButton) return;
-    if (drawing(mode)) acceptSketch();
+    if(mode==Mode::Vertex){dragging=false;emit vertexEdit(world(e->position()),8.*view().width()/width(),true);}
+    else if (drawing(mode)) acceptSketch();
     else if(mode==Mode::Pan || mode==Mode::Explore) zoom(1.6);
 }
 void Canvas::wheelEvent(QWheelEvent* e) {
@@ -447,19 +460,21 @@ void Canvas::wheelEvent(QWheelEvent* e) {
     e->accept();
 }
 void Canvas::keyPressEvent(QKeyEvent* e) {
+    if(e->key()==Qt::Key_Control){updateSnap(Qt::ControlModifier);update();return;}
     if(e->key()==Qt::Key_Escape) {clearSketch();emit escape();return;}
-    if(e->key()==Qt::Key_Space) {space=true;setCursorForMode();return;}
+    if(e->key()==Qt::Key_Space) {space=true;snapped.reset();setCursorForMode();update();return;}
     if(e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter) {acceptSketch();return;}
-    if(e->key()==Qt::Key_Backspace && !shape.isEmpty()) {shape.removeLast();finished=false;track();update();return;}
+    if(e->key()==Qt::Key_Backspace && !shape.isEmpty()) {shape.removeLast();finished=false;syncEditTools();track();update();return;}
     if(e->key()==Qt::Key_Plus||e->key()==Qt::Key_Equal) {zoom(1.5);return;}
     if(e->key()==Qt::Key_Minus) {zoom(1/1.5);return;}
     QWidget::keyPressEvent(e);
 }
 void Canvas::keyReleaseEvent(QKeyEvent* e) {
+    if(e->key()==Qt::Key_Control){updateSnap({});update();return;}
     if(e->key()==Qt::Key_Space && !e->isAutoRepeat()) {space=false;setCursorForMode();}
     else QWidget::keyReleaseEvent(e);
 }
 void Canvas::focusOutEvent(QFocusEvent* e) {
-    space=panning=dragging=false;setCursorForMode();QWidget::focusOutEvent(e);
+    snapped.reset();space=panning=dragging=false;setCursorForMode();QWidget::focusOutEvent(e);
 }
 } // namespace mygis
