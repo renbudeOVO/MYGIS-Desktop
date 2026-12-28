@@ -74,17 +74,22 @@ struct Label {
     QPointF origin;
     QString text;
     QRectF bounds;
+    QPointF anchor;
+    double opacity=1;
+    bool point=false;
 };
 
 void queueLabel(QVector<Label>& queue,const Feature& feature,const Symbol& s,const QTransform& tx,
-                double scale,const QFontMetricsF& metrics) {
+                double scale,const QFontMetricsF& metrics,double opacity) {
     if (s.labelField<0 || s.labelField>=feature.values.size() || queue.size()>=6000) return;
     QString text=feature.values[s.labelField].toString().trimmed().left(60);
     if (text.isEmpty()) return;
     const auto box=boundsOf(feature.geom);
     QPointF c=tx.map(QPointF((box.MinX+box.MaxX)*.5,(box.MinY+box.MaxY)*.5));
     auto rect=metrics.boundingRect(text);
-    if (feature.geom->getDimension()==0) c.rx()+=s.pointSize*scale+5*scale+rect.width()/2;
+    const bool isPoint=feature.geom->getDimension()==0;
+    auto anchorPoint=c;
+    if (isPoint) c.rx()+=s.pointSize*scale+5*scale+rect.width()/2;
     else {
         if (feature.geom->getDimension()==2 && (box.MaxX-box.MinX)*tx.m11()<rect.width()*.80) return;
         Geometry anchor(OGRGeometry::FromHandle(OGR_G_PointOnSurface(OGRGeometry::ToHandle(feature.geom.get()))),
@@ -93,7 +98,7 @@ void queueLabel(QVector<Label>& queue,const Feature& feature,const Symbol& s,con
             c=tx.map(QPointF(anchor->toPoint()->getX(),anchor->toPoint()->getY()));
     }
     auto origin=c-rect.center();rect.moveCenter(c);
-    queue.append({origin,text,rect.adjusted(-4*scale,-3*scale,4*scale,3*scale)});
+    queue.append({origin,text,rect.adjusted(-4*scale,-3*scale,4*scale,3*scale),isPoint?anchorPoint:c,opacity,isPoint});
 }
 
 void drawLabels(QPainter& p,const QVector<Label>& labels,double scale) {
@@ -102,10 +107,19 @@ void drawLabels(QPainter& p,const QVector<Label>& labels,double scale) {
     p.setBrush(QColor("#33464e"));
     p.setPen(QPen(QColor(255,255,255,232),3.2*scale,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
     for (auto it=labels.crbegin();it!=labels.crend();++it) {
-        if (!p.viewport().intersects(it->bounds.toAlignedRect())) continue;
-        if (std::any_of(drawn.cbegin(),drawn.cend(),[&](const QRectF& r){return r.intersects(it->bounds);})) continue;
-        QPainterPath path;path.addText(it->origin,p.font(),it->text);
-        p.strokePath(path,p.pen());p.fillPath(path,p.brush());drawn.append(it->bounds);
+        if(it->opacity<=0 || !QRectF(p.viewport()).contains(it->anchor))continue;
+        const auto delta=it->bounds.center()-it->anchor;
+        const double offset=it->bounds.height()/2+delta.x()-it->bounds.width()/2;
+        const QPointF choices[]={{},{-delta.x()*2,0},{-delta.x(),-offset},{-delta.x(),offset}};
+        for(int i=0;i<(it->point?4:1);++i) {
+            const auto bounds=it->bounds.translated(choices[i]);
+            if(!QRectF(p.viewport()).contains(bounds))continue;
+            if(std::any_of(drawn.cbegin(),drawn.cend(),[&](const QRectF& r){return r.intersects(bounds);}))continue;
+            QPainterPath path;path.addText(it->origin+choices[i],p.font(),it->text);
+            p.setOpacity(it->opacity);
+            p.strokePath(path,p.pen());p.fillPath(path,p.brush());drawn.append(bounds);
+            break;
+        }
     }
 }
 
@@ -190,6 +204,12 @@ Frame render(const Project& project,const RenderOptions& opt,const DisplayCache&
             if (l.raster) {
                 const auto image=renderRaster(l.image,l.rasterStyle,project.crs,frame.view,opt.size);
                 painter.drawImage(0,0,image);
+                // A later opaque image hides earlier labels. A transparent NoData pixel does not.
+                for(auto& label:labels) {
+                    auto xy=label.anchor.toPoint();
+                    if(image.valid(xy))label.opacity*=1-l.opacity*qAlpha(image.pixel(xy))/255.;
+                }
+                labels.removeIf([](const Label& l){return l.opacity<.005;});
                 continue;
             }
             auto cache=display(l,project.crs,old);
@@ -201,7 +221,7 @@ Frame render(const Project& project,const RenderOptions& opt,const DisplayCache&
                 const auto& f=cache->map.features.at(row);
                 if(!present(f.geom)) continue;
                 drawFeature(painter,*f.geom,tx,l.symbol,symbolColor(l.symbol,f),false,opt.scale);
-                if (opt.labels) queueLabel(labels,f,l.symbol,tx,opt.scale,metrics);
+                if (opt.labels&&l.opacity>0) queueLabel(labels,f,l.symbol,tx,opt.scale,metrics,l.opacity);
             }
         } catch(const Cancelled&) { throw; }
           catch(const std::exception& e) {frame.errors<<l.name+" · "+QString::fromUtf8(e.what());}

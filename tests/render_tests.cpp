@@ -11,10 +11,10 @@ int main(int argc,char** argv) {
         QTemporaryDir tmp;
         auto demo=sampleProject(tmp.path());
         auto result=render(demo,{{832,720}});
-        CHECK(result.errors.isEmpty() && result.cache.size()==8);
+        CHECK(result.errors.isEmpty() && result.cache.size()==11);
         CHECK(result.metersPerPixel>6 && result.metersPerPixel<10);
         auto c=result.cache.value(demo.active);
-        CHECK(c && pick(*c,{500000-2820,3300000-800},20)==QVector<int>{0});
+        CHECK(c && pick(*c,{500000-2748,3300000-805},20)==QVector<int>{0});
         auto hits=selectBox(*c,{500000-3000,3300000-1000,600,400});
         CHECK(hits.size()==2);
         if(argc>1) CHECK(result.image.save(QString::fromLocal8Bit(argv[1])));

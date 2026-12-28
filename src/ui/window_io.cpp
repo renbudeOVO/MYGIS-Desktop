@@ -130,7 +130,7 @@ void MainWindow::start(const QStringList& files,bool checkDraft) {
 void MainWindow::newProject(bool sample) {
     if(!approveReplace())return;
     Project next;
-    auto dir=dataFolder()+"/练习数据/青屿湾-2";
+    auto dir=dataFolder()+"/练习数据/青屿湾-3";
     if(sample&&!tryTask(this,"准备练习地图",[&]{next=sampleProject(dir);}))return;
     clearDraft();undo.clear();filename.clear();project=std::move(next);
     demo=sample;viewChanged=false;

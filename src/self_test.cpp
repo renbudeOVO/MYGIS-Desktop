@@ -34,7 +34,7 @@ int selfTest(QApplication& app,const QString& report) {
         auto* drivers=GetGDALDriverManager();
         status["driverCount"]=drivers->GetDriverCount();
         QJsonArray available;
-        for(auto name:{"GTiff","GPKG","ESRI Shapefile","GeoJSON","CSV","KML","FlatGeobuf","PNG","JPEG","ENVI","HFA",
+        for(auto name:{"GTiff","GPKG","XLSX","ODS","ESRI Shapefile","GeoJSON","CSV","KML","FlatGeobuf","PNG","JPEG","ENVI","HFA",
                        "COG","AAIGrid","JP2OpenJPEG","netCDF","HDF4","HDF5"}) {
             if(!drivers->GetDriverByName(name))problem(QString("未找到 GDAL 驱动 %1").arg(name));
             available.append(name);
@@ -57,6 +57,22 @@ int selfTest(QApplication& app,const QString& report) {
         auto outcome=execute(p,buffer);
         if(outcome.layer.data.features.isEmpty())problem("缓冲分析结果为空。");
         status["bufferCount"]=outcome.layer.data.features.size();
+        auto get=[&](const QString& name)->const Layer&{
+            for(const auto& l:p.layers)if(l.name==name)return l;
+            problem("练习图层缺失。");
+        };
+        const auto& parcels=get("城市地块");
+        Operation far;far.id="farther";far.first=parcels.id;far.second=p.active;far.parameter=500;
+        auto count=execute(p,far).layer.data.features.size();
+        status["parcelsBeyond500m"]=count;
+        if(count!=553)problem("服务距离自检不符。");
+        QVector<QPointF> points;
+        for(const auto& f:stops.data.features) {
+            auto pt=f.geom->toPoint();points.append({pt->getX(),pt->getY()});
+        }
+        auto path=shortestPath(get("城市道路").data,points,p.crs);
+        status["routeMeters"]=path.meters;
+        if(std::abs(path.meters-30033.29)>.1)problem("道路网络自检不符。");
         for(const auto& l:std::as_const(p.layers))if(l.raster&&l.image.bands==4) {
             Operation ndvi;ndvi.id="ndvi";ndvi.first=l.id;ndvi.second=l.id;
             ndvi.raster.band=4;ndvi.raster.otherBand=1;ndvi.raster.output=folder.filePath("植被指数.tif");
