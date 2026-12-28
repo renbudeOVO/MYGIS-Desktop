@@ -2,6 +2,7 @@
 #include "core/model.h"
 class QWidget;
 namespace mygis {
+Layer registrationDialog(QWidget* parent,const Project& map,const Layer& image,QString& record);
 Layer importTable(QWidget* host,const Project& project,const QString& file,bool* matchInfer=nullptr);
 bool editStyle(QWidget* host,Layer& layer);
 void layerInfo(QWidget* host,const Layer& layer);

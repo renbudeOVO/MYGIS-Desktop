@@ -87,7 +87,7 @@ void MainWindow::setupHeader(QVBoxLayout* root) {
     recent=popup->addMenu("最近打开");
     connect(recent,&QMenu::aboutToShow,this,&MainWindow::updateRecent);
     menuActions(popup,{{},{"save","保存工程             Ctrl+S","save"},{"save","工程另存为","saveas"},{"folder","打包工程与数据","pack"},
-        {"target","坐标换算与定位    Ctrl+G","coordinates"},{"export","导出当前图层","export"},{"print","地图排版与输出","layout"},{},{"remove","退出","quit"}});
+        {"target","坐标换算与定位    Ctrl+G","coordinates"},{"target","影像配准","georef"},{"export","导出当前图层","export"},{"print","地图排版与输出","layout"},{},{"remove","退出","quit"}});
     file->setMenu(popup);file->setPopupMode(QToolButton::InstantPopup);line->addWidget(file);
     saveAction=tool("save","保存","保存工程  Ctrl+S","nav");line->addWidget(saveAction);
     connect(saveAction,&QToolButton::clicked,this,[this]{command("save");});
@@ -486,6 +486,7 @@ void MainWindow::command(const QString& action) {
         if(action=="help"){help();return;}
         if(action=="undo"){undo.undo();return;}
         if(action=="redo"){undo.redo();return;}
+        if(action=="georef"){georeference();return;}
         if(action=="coordinates"){coordinates();return;}
         if(action=="crs"){mapCrs();return;}
         if(action=="tools"){showTools(true);tools->focusSearch();return;}

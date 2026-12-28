@@ -57,6 +57,7 @@ const QVector<ToolSpec>& catalog() {
             "仅生成修复副本。自交可能被拆成多个部件，必要时请核对面积、边界与要素类型。"},
         {"reproject","矢量坐标转换","转换为另一个坐标参考系","globe",Vector,"投影 CRS EPSG reproject",
             "转换实际坐标，源文件保持不变。若缺少坐标系，请先在图层菜单中指定源坐标系。"},
+        {"georef","影像配准","点选同名点，把扫描图放到地图上","target",Raster,"地理配准 扫描图 同名点 纠正 控制点 仿射 georeferencing GCP"},
         {"convert","栅格格式转换","GeoTIFF、ENVI、IMG、PNG 等互转","swap",Raster,"转换 格式 ENVI dat hdr tif tiff img png jpg jp2 asc",
             "默认保持原始精度。显示拉伸不会改变分析值。ENVI 的 .hdr 需与数据文件放在一起，PNG 和 JPEG 适合展示。"},
         {"stack","多文件波段合成","把多幅单波段影像合成多波段文件","layers",Raster,"波段叠加 stack 合并 真彩 假彩 ENVI",

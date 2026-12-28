@@ -95,6 +95,8 @@ Dataset localGrid(GDALDataset& ds);
 Dataset qualityFilter(GDALDataset& src,const QString& path,const RasterJob& job);
 Dataset spectral(GDALDataset& src,const QString& path,const RasterJob& job);
 Dataset conversion(GDALDataset& src,const QString& sourcePath,const QString& path,const QString& fmt,const RasterJob& job);
+// Verifies every stored sample and mask, without requiring identical transforms.
+void verifySamples(const RasterInfo& before,const RasterInfo& after);
 bool gridEqual(GDALDataset& a,GDALDataset& b);
 QStringList extentArgs(const QRectF& bounds);
 QVector<double> atPoint(GDALDataset& ds,const Grid& grid,const QPointF& p,int only=0);

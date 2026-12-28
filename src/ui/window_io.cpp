@@ -363,7 +363,15 @@ void MainWindow::addData(const QStringList& files) {
                 }
                 if(raster)for(const auto& warning:layer.image.warnings)notices<<layer.name+" · "+warning;
                 if(raster && layer.image.locationArray)notices<<"按定位数组生成 WGS 84 最近邻视图，统计与导出使用校正后的网格。";
-                if(raster && !layer.image.georeferenced)notices<<"「"+layer.name+"」没有地理定位，按像素坐标显示。";
+                if(raster&&!layer.image.georeferenced){
+                    if(next.crs.isEmpty())notices<<"「"+layer.name+"」按像素坐标显示。如需叠加，请从「工程」进入影像配准。";
+                    else if(files.size()==1&&names.size()==1){
+                        if(!confirm(this,"影像缺少定位","可以在影像和当前地图上选取对应位置，生成带坐标的 GeoTIFF。原图保持不变。","开始配准"))return;
+                        QString record;
+                        layer=registrationDialog(this,next,layer,record);
+                        next.history<<record;
+                    }else problem("影像缺少地理定位。请从「工程 → 影像配准」单独处理。");
+                }
                 checkCompatible(next,layer);
                 if(next.layers.isEmpty() && next.crs.isEmpty())next.crs=layer.crs();
                 auto bounds=layerExtent(layer,next.crs);
@@ -420,7 +428,8 @@ void MainWindow::assignCrs() {
         return;
     }
     if(l->raster&&!l->image.georeferenced) {
-        warn(this,"影像缺少定位信息。请先配准影像或补齐正确的世界文件，单独指定坐标系无法使影像定位。");return;
+        if(confirm(this,"影像缺少定位","指定坐标系无法决定像元所在的位置。请先配准影像，或补齐正确的世界文件。","开始配准"))georeference();
+        return;
     }
     if(project.layers.size()>1 && project.crs.isEmpty()) {
         warn(this,"请把未定义坐标系的图层逐个导入空白工程，在导入时分别指定原始坐标系。");return;

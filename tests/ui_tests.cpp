@@ -1,6 +1,8 @@
 #include "check.h"
 #include "core/demo.h"
 #include "core/edit.h"
+#include "analysis/registration.h"
+#include "analysis/raster.h"
 #include "core/project.h"
 #include "ui/window.h"
 #include "ui/layers.h"
@@ -71,6 +73,49 @@ void plan(QString state,QString button={},int ms=100) {
     });
 }
 const Layer& selectedLayer(const MainWindow& window) {return requireLayer(window.state(),window.state().active);}
+void checkRegistration(QWidget* parent,Project project,const QDir& dir) {
+    auto original=project.layers[project.layers.size()-2].image;
+    project.view=original.bounds;
+    auto path=dir.filePath("未配准的航片.png");
+    auto bitmap=renderRaster(original,{},original.crs,original.bounds,{320,320});
+    CHECK(bitmap.save(path));auto jpeg=openLayer(path,true);CHECK(!jpeg.image.georeferenced);
+    QString target=dir.filePath("航片配准.tif");
+    QTimer::singleShot(80,qApp,[&,target]{
+        auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog){failure="missing registration dialog";return;}
+        try {
+            auto* from=need(dialog->findChild<Canvas*>("registrationSource"));
+            auto* to=need(dialog->findChild<Canvas*>("registrationMap"));
+            auto* table=need(dialog->findChild<QTableWidget*>("tiePoints"));
+            auto* crs=need(dialog->findChild<QComboBox*>("registrationCRS"));
+            auto* output=need(dialog->findChild<QLineEdit*>("registrationPath"));
+            setReferenceCode(crs,"4326");
+            wait(from);wait(to);
+            auto tx=toScreen(from->view(),from->size());
+            auto ref=toScreen(to->view(),to->size());
+            auto bounds=original.bounds;
+            for(QPointF p:QList<QPointF>{{47,63},{255,61},{238,210},{57,205},{162,154}}){
+                auto reference=bounds.topLeft()+p*(bounds.width()/320.);
+                QTest::mouseClick(from,Qt::LeftButton,{},tx.map(p).toPoint());
+                QTest::mouseClick(to,Qt::LeftButton,{},ref.map(reference).toPoint());
+            }
+            CHECK(table->rowCount()==5&&!crs->isEnabled());
+            table->item(4,4)->setCheckState(Qt::Checked);
+            CHECK(need(dialog->findChild<QLabel*>("registrationSummary"))->text().contains("1 个检查点"));
+            auto* run=need(byText(dialog,"生成配准影像"));
+            CHECK(run->isEnabled());
+            output->setText("航片配准.tif");capture(dialog,"registration");output->setText(target);
+            run->click();
+        }catch(const std::exception& e){failure=e.what();dialog->done(0);}
+    });
+    QString summary;
+    auto registered=registrationDialog(parent,project,jpeg,summary);
+    CHECK(failure.isEmpty()&&registered.raster&&sameCrs(registered.crs(),"4326"));
+    auto points=readRegistration(target+".points.json",{320,320});
+    auto fit=fitRegistration(points);CHECK(fit.checks==1&&fit.maximum<2.);
+    auto actual=Transform("4326",project.crs)(fit.map({160,160}));
+    CHECK((actual-original.bounds.center()).manhattanLength()<original.bounds.width()*.006);
+}
 void checkMainWindow(MainWindow& win,const QString& file) {
     win.resize(1440,900);win.show();win.start({file},false);
     auto* map=win.map();wait(map);capture(&win,"window");
@@ -377,9 +422,11 @@ void run(QApplication& app) {
     plan("table-link","用作连接表");
     auto source=importTable(&window,project,points,&doInfer);
     CHECK(doInfer && source.data.features.size()==3 && !source.data.features[0].geom);
+    checkRegistration(&window,project,QDir(temp.path()));
     verifyParameters(&window,project);
     for(auto& item:catalog()) {
         if(item.id=="calc"||item.id=="match"||item.id=="summary")continue;
+        if(item.id=="georef")continue;
         if(item.id=="stats"||item.id=="batch"||item.id=="route"||item.id=="coordinates")continue;
         ToolDialog dialog(&window,project,item.id);
         CHECK(!dialog.windowTitle().isEmpty()&&byText(&dialog,"运行并添加"));

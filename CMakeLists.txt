@@ -24,6 +24,8 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/analysis/registration.cpp
+  src/analysis/verify.cpp
   src/analysis/quality.cpp
   src/analysis/spectral.cpp
   src/analysis/attributes.cpp
@@ -57,6 +59,7 @@ target_link_libraries(mygis_core PUBLIC Qt6::Core Qt6::Gui ${GDAL_LIB} ${PROJ_LI
 
 add_library(mygis_ui STATIC
   src/ui/widgets.cpp
+  src/ui/registration.cpp
   src/ui/window_attributes.cpp
   src/ui/table_import.cpp
   src/ui/references.cpp
@@ -109,6 +112,7 @@ if(MYGIS_TESTS)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   add_gis_test(runtime_tests)
+  add_gis_test(registration_tests)
   add_gis_test(quality_tests)
   add_gis_test(spectral_tests)
   add_gis_test(attribute_tests)

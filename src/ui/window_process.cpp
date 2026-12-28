@@ -52,6 +52,7 @@ QString record(const Project& project,const Operation& req,const OperationResult
 }
 void MainWindow::process(const QString& id,const QRectF& clip) {
     if(id=="calc"||id=="summary"||id=="match"){attributeTool(id);return;}
+    if(id=="georef"){georeference();return;}
     if(id=="coordinates"){coordinates();return;}
     if(id=="route"){planRoute();return;}
     if(id=="batch"){batchConvert(this);return;}
