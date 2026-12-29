@@ -113,6 +113,7 @@ add_library(mygis_ui STATIC
   src/ui/task_cards.cpp
   src/ui/task_data.cpp
   src/ui/layers.cpp
+  src/ui/layer_key.cpp
   src/ui/jobs.cpp
   src/ui/canvas.cpp
 )

@@ -112,6 +112,7 @@ class LayerTreeWidget final:public QTreeWidget {
 public:
     std::function<void(QTreeWidgetItem*)> toggle;
     std::function<void()> changed;
+    std::function<void(QTreeWidgetItem*)> showKey;
     bool moving=false;
     void mousePressEvent(QMouseEvent* e)override{
         auto* item=itemAt(e->pos());
@@ -121,6 +122,7 @@ public:
                 if(e->pos().x()>=viewport()->width()-36){toggle(item);return;}
                 if(x<26){item->setExpanded(!item->isExpanded());return;}
             }else if(x<28){toggle(item);return;}
+            else if(x<55&&!e->modifiers()){showKey(item);return;}
         }
         QTreeWidget::mousePressEvent(e);
     }
@@ -147,18 +149,22 @@ public:
 LayersPane::LayersPane(Project& p):project(p) {
     setObjectName("panel");setMinimumWidth(216);setMaximumWidth(455);
     auto* body=column(this,0,0);
-    auto* header=row();header->setContentsMargins(15,10,9,6);
+    auto* header=row(nullptr,0,3);header->setContentsMargins(12,10,7,6);
     header->addWidget(text("图层","heading"));
     count=text("0","badge");count->setFixedHeight(21);header->addWidget(count,0,Qt::AlignVCenter);header->addStretch();
-    auto* create=tool("group","","新建或整理图层组");create->setObjectName("layerGroups");
+    auto* create=tool("group","分组","新建、自动整理或将所选图层编组");create->setObjectName("layerGroups");
     auto* add=tool("plus","","添加数据");
     auto* more=tool("more","","图层操作");
-    for(auto* item:{create,add,more}){item->setFixedSize(28,28);header->addWidget(item);}
+    create->setFixedSize(61,28);create->setIconSize({16,16});header->addWidget(create);
+    for(auto* item:{add,more}){item->setFixedSize(27,28);header->addWidget(item);}
     body->addLayout(header);
     auto* search=row();search->setContentsMargins(12,0,12,8);
     filter=new QLineEdit;filter->setPlaceholderText("筛选图层或分组");filter->setObjectName("search");
     filter->setClearButtonEnabled(true);filter->addAction(icon("search","#7b9096"),QLineEdit::LeadingPosition);
     search->addWidget(filter);body->addLayout(search);
+    selection=text("","layerSelection",true);selection->hide();
+    selection->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    body->addWidget(selection);
     auto* tree=new LayerTreeWidget;
     list=tree;list->setObjectName("layers");
     list->setItemDelegate(new Painter(list));list->setHeaderHidden(true);
@@ -172,13 +178,14 @@ LayersPane::LayersPane(Project& p):project(p) {
     list->setExpandsOnDoubleClick(false);list->setFocusPolicy(Qt::StrongFocus);
     body->addWidget(list,1);
     body->addWidget(divider());
-    auto* actions=row();actions->setContentsMargins(10,4,10,4);actions->setSpacing(1);
+    activeTools=panel();auto* actions=row(activeTools,0,1);actions->setContentsMargins(10,4,10,4);
     for(const auto& v:QVector<QStringList>{{"up","上移一层","up"},{"down","下移一层","down"},
           {"zoom","缩放到图层","zoom"},{"maps","复制图层到其他地图","copyToMap"},
           {"trash","移除图层","remove"}}){
-        auto* b=tool(v[0],{},v[1]);actions->addWidget(b,1);
+        auto* b=tool(v[0],{},v[1]);b->setProperty("command",v[2]);actions->addWidget(b,1);
         connect(b,&QToolButton::clicked,this,[this,v,b]{
             const auto ids=selectedIds();
+            if(ids.isEmpty())return;
             if(v[2]=="copyToMap"){
                 if(ids.isEmpty())return;
                 QMenu popup(this);
@@ -193,8 +200,8 @@ LayersPane::LayersPane(Project& p):project(p) {
             emit command(v[2]);
         });
     }
-    body->addLayout(actions);body->addWidget(divider());
-    auto* control=column(nullptr,0,6);control->setContentsMargins(14,9,14,12);
+    body->addWidget(activeTools);body->addWidget(divider());
+    controls=panel();auto* control=column(controls,0,6);control->setContentsMargins(14,9,14,12);
     auto* slide=row();slide->addWidget(text("不透明度","muted"));slide->addStretch();
     opacityText=text("100%","muted");slide->addWidget(opacityText);control->addLayout(slide);
     opacity=new QSlider(Qt::Horizontal);opacity->setRange(0,100);control->addWidget(opacity);
@@ -204,7 +211,7 @@ LayersPane::LayersPane(Project& p):project(p) {
     auto* style=button("样式与标注","palette");auto* info=button("详情","info");
     style->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
     info->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
-    bottom->addWidget(style,3);bottom->addWidget(info,2);control->addLayout(bottom);body->addLayout(control);
+    bottom->addWidget(style,3);bottom->addWidget(info,2);control->addLayout(bottom);body->addWidget(controls);
 
     connect(add,&QToolButton::clicked,this,[this]{emit command("import");});
     connect(style,&QPushButton::clicked,this,[this]{emit command("style");});
@@ -232,6 +239,7 @@ LayersPane::LayersPane(Project& p):project(p) {
     connect(list,&QTreeWidget::itemClicked,this,[this](auto* item,int){
         if(group(item))item->setExpanded(!item->isExpanded());
     });
+    connect(list,&QTreeWidget::itemSelectionChanged,this,[this]{syncActions();});
     connect(list,&QTreeWidget::currentItemChanged,this,[this,tree](auto* item,auto*){
         if(!updating&&!tree->moving&&item&&!group(item))emit activate(key(item));
     });
@@ -240,6 +248,16 @@ LayersPane::LayersPane(Project& p):project(p) {
         if(item&&!group(item)&&!item->isSelected())list->setCurrentItem(item);
         menu(list->viewport()->mapToGlobal(pos),item);
     });
+    tree->showKey=[this](auto* item){
+        const auto id=key(item);
+        list->setCurrentItem(item,0,QItemSelectionModel::ClearAndSelect);
+        auto row=list->visualItemRect(item);
+        const auto map=project.mapId;
+        const QPoint anchor=list->viewport()->mapToGlobal(QPoint(list->viewport()->width()+6,row.center().y()));
+        QTimer::singleShot(0,this,[this,id,anchor,map]{
+            if(project.mapId==map&&project.active==id)emit keyRequested(id,anchor);
+        });
+    };
     tree->toggle=[this](auto* item){
         if(group(item))emit manage("toggleGroup",key(item),{},-1);
         else if(item->isSelected()&&selectedIds().size()>1)emit manage("multiToggle",{},selectedIds(),-1);
@@ -247,16 +265,42 @@ LayersPane::LayersPane(Project& p):project(p) {
     };
     tree->changed=[this]{QTimer::singleShot(0,this,[this]{orderFromTree();});};
     auto fold=[this](QTreeWidgetItem* item){
-        if(updating||!filter->text().trimmed().isEmpty())return;
+        if(updating)return;
+        if(!item->isExpanded()){
+            QSignalBlocker block(list);
+            for(int i=0;i<item->childCount();++i)item->child(i)->setSelected(false);
+        }else if(auto* active=rows.value(project.active);active&&active->parent()==item&&
+                 list->selectedItems().isEmpty()&&!active->isHidden()){
+            QSignalBlocker block(list);list->setCurrentItem(active,0,QItemSelectionModel::ClearAndSelect);
+        }
+        syncActions();
+        if(!filter->text().trimmed().isEmpty())return;
         for(auto& g:project.groups)if(g.id==key(item)){g.folded=!item->isExpanded();break;}
     };
     connect(list,&QTreeWidget::itemCollapsed,this,fold);connect(list,&QTreeWidget::itemExpanded,this,fold);
 }
 QVector<QUuid> LayersPane::selectedIds() const {
     QVector<QUuid> ids;
-    for(auto* item:list->selectedItems())if(!group(item)&&!item->isHidden())ids<<key(item);
-    if(ids.isEmpty()&&!project.active.isNull())ids<<project.active;
+    // QTreeWidget::selectedItems can include children hidden by a collapsed parent.
+    for(auto* item:list->selectedItems())
+        if(!group(item)&&!item->isHidden()&&(!item->parent()||
+            (item->parent()->isExpanded()&&!item->parent()->isHidden())))ids<<key(item);
     return ids;
+}
+void LayersPane::syncActions(){
+    if(updating)return;
+    auto ids=selectedIds();
+    const bool single=ids.size()==1&&ids.first()==project.active;
+    for(auto* item:activeTools->findChildren<QToolButton*>()){
+        auto id=item->property("command").toString();
+        item->setEnabled(id=="copyToMap"?!ids.isEmpty():id=="remove"?single||ids.size()>1:single);
+    }
+    controls->setEnabled(single);
+    if(ids.size()>1)selection->setText(QString("已选 %1 个图层 · 可分组或复制到其他地图").arg(ids.size()));
+    else if(!filter->text().isEmpty())selection->setText("筛选中 · 清空关键词后可拖动排序");
+    else if(!single&&!project.layers.isEmpty())selection->setText("请点选图层 · 右键管理分组");
+    else selection->setText("");
+    selection->setVisible(!selection->text().isEmpty());
 }
 void LayersPane::orderFromTree() {
     LayerTree order;
@@ -284,26 +328,39 @@ void LayersPane::filterItems(){
         for(int j=0;j<root->childCount();++j){
             auto* leaf=root->child(j);
             const bool keep=match||leaf->data(0,Tags).toString().contains(q,Qt::CaseInsensitive);
+            if(!keep)leaf->setSelected(false);
             leaf->setHidden(!keep);show|=keep;
         }
+        if(!show)root->setSelected(false);
         root->setHidden(!show);
         if(group(root)){
             bool expanded=true;
             if(q.isEmpty())for(const auto& g:std::as_const(project.groups))
                 if(g.id==key(root))expanded=!g.folded;
             root->setExpanded(expanded);
+            if(!expanded)for(int j=0;j<root->childCount();++j)root->child(j)->setSelected(false);
         }
     }
+    if(q.isEmpty()&&list->selectedItems().isEmpty()){
+        auto* active=rows.value(project.active);
+        if(active&&(!active->parent()||active->parent()->isExpanded()))
+            list->setCurrentItem(active,0,QItemSelectionModel::ClearAndSelect);
+    }
+    syncActions();
 }
 
 void LayersPane::refresh() {
     const bool mapChanged=displayedMap!=project.mapId;
     const QUuid previous=mapChanged?QUuid{}:key(list->currentItem());
-    const int scroll=mapChanged?0:list->verticalScrollBar()->value();
+    if(mapChanged&&!displayedMap.isNull()){
+        searches.insert(displayedMap,filter->text());
+        offsets.insert(displayedMap,list->verticalScrollBar()->value());
+    }
+    const int scroll=mapChanged?offsets.value(project.mapId,0):list->verticalScrollBar()->value();
     displayedMap=project.mapId;
     QSignalBlocker block(list);
     updating=true;
-    if(mapChanged)filter->clear();
+    if(mapChanged){QSignalBlocker pause(filter);filter->setText(searches.value(project.mapId));}
     list->clear();rows.clear();
     count->setText(QString::number(project.layers.size()));
     QHash<QUuid,const Layer*> byId;
@@ -343,7 +400,7 @@ void LayersPane::refresh() {
             }
             item->setData(0,Palette,QVariant::fromValue(colors));
             item->setToolTip(0,l.name+"\n"+summary+"\n"+(l.groupEnabled?"":"分组已隐藏 · ")+
-                (l.embedded?QString("随工程保存"):l.source));
+                (l.embedded?QString("随工程保存"):l.source)+"\n点击色块查看图例，双击名称定位，Ctrl 或 Shift 多选。");
             item->setFlags(Qt::ItemIsSelectable|Qt::ItemIsEnabled|Qt::ItemIsDragEnabled);
         }
     }
@@ -352,10 +409,12 @@ void LayersPane::refresh() {
     if(!mapChanged&&previous!=project.active&&previous!=QUuid{})revealActive();
 }
 void LayersPane::revealActive() {
-    QTimer::singleShot(0,this,[this]{
-        auto* item=rows.value(project.active);if(!item)return;
-        if(item->isHidden())filter->clear();
+    QTimer::singleShot(0,this,[this,map=project.mapId,id=project.active]{
+        if(project.mapId!=map||project.active!=id)return;
+        auto* item=rows.value(id);if(!item)return;
+        if(item->isHidden()||(item->parent()&&item->parent()->isHidden()))filter->clear();
         if(item->parent())item->parent()->setExpanded(true);
+        list->setCurrentItem(item,0,QItemSelectionModel::ClearAndSelect);syncActions();
         list->scrollToItem(item,QAbstractItemView::EnsureVisible);
     });
 }
@@ -364,7 +423,9 @@ void LayersPane::syncSelection() {
     QSignalBlocker block(list);
     for(auto it=rows.constBegin();it!=rows.constEnd();++it)it.value()->setData(0,Current,it.key()==project.active);
     auto* active=rows.value(project.active);
-    if(active&&active!=list->currentItem())list->setCurrentItem(active,0,QItemSelectionModel::ClearAndSelect);
+    if(active&&active!=list->currentItem()&&!active->isHidden()&&
+       (!active->parent()||(!active->parent()->isHidden()&&active->parent()->isExpanded())))
+        list->setCurrentItem(active,0,QItemSelectionModel::ClearAndSelect);
     opacity->setEnabled(active);
     if(active) {
         for(const auto& l:std::as_const(project.layers))if(l.id==project.active){
@@ -375,7 +436,7 @@ void LayersPane::syncSelection() {
             break;
         }
     }else {description->setText("未选择图层");opacity->setValue(100);}
-    list->viewport()->update();updating=false;
+    list->viewport()->update();updating=false;syncActions();
 }
 void LayersPane::menu(const QPoint& pos,QTreeWidgetItem* target) {
     QMenu popup(this);
@@ -408,7 +469,8 @@ void LayersPane::menu(const QPoint& pos,QTreeWidgetItem* target) {
     }
     if(group(target)){popup.exec(pos);return;}
     popup.addSeparator();
-    if(ids.size()==1){
+    if(ids.size()==1&&ids.first()==project.active){
+        popup.addAction(icon("layers"),"查看图例与分类",this,[this,pos]{emit keyRequested(project.active,pos);});
         for(const auto& item:QVector<QStringList>{{"zoom","缩放到图层","zoom"},{"table","属性表 / 像元统计","table"},
              {"palette","样式与标注","style"},{"swap","卷帘对比","compare"},{"cube","立体地形","relief"},
              {"mountain","地形剖面","profile"},{"layers","复制图层","duplicate"},{"info","图层详情","info"},
@@ -425,7 +487,7 @@ void LayersPane::menu(const QPoint& pos,QTreeWidgetItem* target) {
     }
     popup.addSeparator();
     popup.addAction("全部显示",this,[this]{emit command("showall");});
-    popup.addAction("仅显示当前图层",this,[this]{emit command("isolate");});
+    if(ids.size()==1&&ids.first()==project.active)popup.addAction("仅显示当前图层",this,[this]{emit command("isolate");});
     popup.addAction("自动整理图层",this,[this]{emit command("autoGroup");});
     popup.exec(pos);
 }

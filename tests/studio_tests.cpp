@@ -64,6 +64,7 @@ void inside(std::function<void(QDialog*)> action,int delay=110){
     problemSeen.clear();
     QTimer::singleShot(delay,qApp,[action=std::move(action)]{
         auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if(!dialog)dialog=qobject_cast<QDialog*>(QApplication::activePopupWidget());
         if(!dialog){problemSeen="Expected dialog";return;}
         try{
             if(auto* m=qobject_cast<QMessageBox*>(dialog))throw std::runtime_error(m->text().toStdString());
@@ -351,6 +352,82 @@ void checkData(Project& p){
     tools.hide();
 }
 
+void treeTest(const QString& file){
+    MainWindow w;w.resize(1366,768);w.show();w.start({file},false);ready(w);
+    auto* pane=child<LayersPane>(&w);auto* filter=child<QLineEdit>(pane,"search");
+    auto* tree=child<QTreeWidget>(pane,"layers");auto* tabs=child<QTabBar>(&w,"mapTabs");
+    auto group=[&]{return tree->topLevelItem(0);};
+    auto clickRow=[&](int n,Qt::KeyboardModifiers mods={},int x=100){
+        auto* item=group()->child(n);CHECK(item);
+        QRect r=tree->visualItemRect(item);CHECK(!r.isEmpty());
+        QTest::mouseClick(tree->viewport(),Qt::LeftButton,mods,QPoint(r.left()+x,r.center().y()));
+        QTest::qWait(50);
+    };
+    CHECK(pane->selectedIds().size()==1);
+    clickRow(1);clickRow(2,Qt::ControlModifier);
+    CHECK(pane->selectedIds().size()==2);
+    shot(&w,"layer-multi");
+    group()->setExpanded(false);
+    CHECK(pane->selectedIds().isEmpty());group()->setExpanded(true);
+    clickRow(0);clickRow(2,Qt::ShiftModifier);
+    CHECK(pane->selectedIds().size()==3);
+    filter->setText("站点");QTest::qWait(35);
+    CHECK(!tree->dragEnabled()&&pane->selectedIds().size()==1&&pane->selectedIds()[0]==w.state().layers.at(1).id);
+    tabs->setCurrentIndex(1);ready(w);CHECK(filter->text().isEmpty());
+    filter->setText("高程");
+    tabs->setCurrentIndex(0);ready(w);CHECK(filter->text()=="站点"&&!tree->dragEnabled());
+    filter->clear();QTest::qWait(40);CHECK(tree->dragEnabled());
+    clickRow(2);
+    auto openKey=[&](std::function<void(QDialog*)> op){
+        inside([op](QDialog* d){CHECK(d->objectName()=="layerKey");op(d);},135);
+        clickRow(2,{},39);QTest::qWait(180);ready(w);
+        if(!problemSeen.isEmpty())fprintf(stderr,"%s\n",qPrintable(problemSeen));
+        CHECK(problemSeen.isEmpty());
+    };
+    openKey([](QDialog* d){
+        const auto* rows=child<QListWidget>(d,"legendList");
+        CHECK(rows->count()==3&&rows->item(0)->data(Qt::UserRole).toInt()==0);
+        shot(d,"key");d->reject();
+    });
+    CHECK(w.state().layers.at(2).selected.isEmpty());
+    openKey([](QDialog* d){child<QPushButton>(d,"keySelect")->click();});
+    CHECK(w.state().layers.at(2).selected.size()==1);
+    openKey([](QDialog* d){
+        child<QListWidget>(d,"legendList")->setCurrentRow(1);
+        child<QPushButton>(d,"keyAppend")->click();
+    });
+    CHECK(w.state().layers.at(2).selected.size()==2);
+    pane->command("clear");ready(w);
+    clickRow(2,{},16);ready(w);CHECK(!w.state().layers.at(2).shown());
+    openKey([](QDialog* d){
+        CHECK(!child<QPushButton>(d,"keySelect")->isEnabled()&&!child<QPushButton>(d,"keyAppend")->isEnabled());
+        shot(d,"key-hidden");d->reject();
+    });
+    const auto mapA=w.state().mapId;
+    tabs->setCurrentIndex(1);ready(w);CHECK(filter->text()=="高程");filter->clear();
+    w.map()->zoom(1.7);ready(w);
+    auto moved=w.state().view;
+    auto mapB=w.state().mapId;CHECK(mapA!=mapB);
+    pane->command("undo");ready(w);
+    CHECK(w.state().mapId==mapA&&w.state().layers.at(2).shown());
+    tabs->setCurrentIndex(1);ready(w);CHECK(w.state().view==moved);
+    pane->command("redo");ready(w);
+    CHECK(w.state().mapId==mapA&&!w.state().layers.at(2).shown());
+    tabs->setCurrentIndex(1);ready(w);CHECK(w.state().view==moved);
+    tabs->moveTab(1,0);ready(w);
+    CHECK(w.state().mapId==mapB&&w.state().mapIndex==0&&tabs->tabData(0).toUuid()==mapB);
+    pane->command("undo");ready(w);CHECK(w.state().mapId==mapB&&w.state().mapIndex==1);
+    tabs->setCurrentIndex(0);ready(w);
+    clickRow(0);clickRow(2,Qt::ControlModifier);
+    inside([](QDialog* d){auto* input=qobject_cast<QInputDialog*>(d);CHECK(input);input->setTextValue("两层放一起");d->accept();});
+    pane->manage("groupSelection",{},pane->selectedIds(),-1);ready(w);
+    CHECK(problemSeen.isEmpty()&&w.state().groups.size()==4);
+    int pos=-1;for(int n=0;n<tree->topLevelItemCount();++n)if(tree->topLevelItem(n)->text(0)=="两层放一起")pos=n;
+    CHECK(pos>=0&&tree->topLevelItem(pos)->childCount()==2);
+    pane->command("undo");ready(w);CHECK(tree->topLevelItemCount()==3);
+    w.hide();
+}
+
 void windowTest(const QString& file){
     MainWindow w;w.resize(1366,768);w.show();w.start({file},false);
     auto* tabs=child<QTabBar>(&w,"mapTabs");auto* list=child<LayersPane>(&w);
@@ -415,7 +492,7 @@ void run(QApplication& app){
     verifyTools();
     auto p=sampleProject(tmp.path());auto file=tmp.filePath("青屿湾 · 练习地图.mygis");
     saveProject(p,file);
-    checkData(p);windowTest(file);
+    checkData(p);treeTest(file);windowTest(file);
     QWidget host;host.show();
     styleTest(&host,p);
     paletteTest(&host,p,tmp.filePath("调色.mygis"));

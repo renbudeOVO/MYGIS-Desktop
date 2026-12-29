@@ -107,7 +107,7 @@ class MainWindow final: public QMainWindow {
     Layer* active();
     int activeRow() const;
     void commit(Project next,const QString& label,int merge=-1,bool changeView=false);
-    void restore(const Project& next,bool changeView);
+    void restore(const Project& next,const Project& from,bool changeView);
     void changeLayer(const QString& label,const std::function<void(Layer&)>& mutate,int merge=-1);
 
     bool approveReplace();

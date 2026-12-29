@@ -14,10 +14,16 @@ class LayersPane final:public QFrame {
     QLineEdit* filter;
     QLabel* count;
     QLabel* description;
+    QLabel* selection;
+    QWidget* activeTools;
+    QWidget* controls;
     QLabel* opacityText;
     QSlider* opacity;
     bool updating=false;
     QUuid displayedMap;
+    QHash<QUuid,QString> searches;
+    QHash<QUuid,int> offsets;
+    void syncActions();
     QHash<QUuid,QTreeWidgetItem*> rows;
     void menu(const QPoint& pos,QTreeWidgetItem* target=nullptr);
     void filterItems();
@@ -31,6 +37,7 @@ public:
 signals:
     void command(QString action);
     void activate(QUuid id);
+    void keyRequested(QUuid id,QPoint anchor);
     void orderChanged(mygis::LayerTree tree);
     void manage(QString action,QUuid group,QVector<QUuid> ids,int map);
     void toggle(QUuid id);

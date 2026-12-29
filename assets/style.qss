@@ -104,6 +104,15 @@ QGroupBox {border:1px solid #dce5e7; border-radius:7px; margin:10px 0 1px 0; pad
 QGroupBox::title {subcontrol-origin:margin; left:10px; padding:0 4px; font-weight:600; color:#34525b;}
 
 /* Discovery and task navigation */
+QDialog#layerKey {background:#fff; border:1px solid #bfd3d4;border-radius:8px;}
+QListWidget#legendList {background:#f6f9fa;border:1px solid #e0ecee;border-radius:6px;outline:none;}
+QDialog#layerKey QPushButton {font-size:12px;padding:6px 7px;}
+QPushButton#keySelect {background:#087e70;border:1px solid #087e70;color:white;}
+QPushButton#keySelect:hover {background:#116658;}
+QPushButton#keySelect:disabled {background:#f3f6f7;border:1px solid #dee8e8;color:#8599a2;}
+QToolButton#layerGroups {background:#edf6f3;color:#17695f;font-size:12px;font-weight:600;padding:2px 4px;}
+QToolButton#layerGroups:hover {background:#d8eee7;}
+QLabel#layerSelection {font-size:11px;color:#517179;padding:2px 11px 5px;}
 QFrame#suggestBox {background:transparent;}
 QFrame#taskInputs {background:#f1f7f6;border-radius:8px;border:1px solid #e0ece9;}
 QLabel#taskHint {font-size:11px;color:#506b78;}

@@ -1,5 +1,6 @@
 #include "ui/window.h"
 #include "ui/layers.h"
+#include "ui/layer_key.h"
 #include "core/maps.h"
 #include "ui/catalog.h"
 #include "ui/widgets.h"
@@ -49,8 +50,8 @@ public:
         if(!next || mergeId<0 || next->after.mapId!=after.mapId || next->after.active!=after.active)return false;
         after=next->after;return true;
     }
-    void undo() override {win.restore(before,changeView);}
-    void redo() override {win.restore(after,changeView);}
+    void undo() override {win.restore(before,after,changeView);}
+    void redo() override {win.restore(after,before,changeView);}
 };
 
 MainWindow::MainWindow() {
@@ -205,6 +206,23 @@ void MainWindow::signalsAndKeys() {
     connect(layers,&LayersPane::command,this,&MainWindow::command);
     connect(layers,&LayersPane::activate,this,&MainWindow::setActive);
     connect(layers,&LayersPane::manage,this,&MainWindow::groupAction);
+    connect(layers,&LayersPane::keyRequested,this,[this](QUuid id,QPoint point){
+        if(!active()||active()->id!=id)return;
+        const auto mapId=project.mapId;
+        const Layer source=*active();
+        const auto result=viewLayerKey(this,source,point);
+        if(result.action.isEmpty()||mapId!=project.mapId||!active()||id!=active()->id||
+           source.data.features.constData()!=active()->data.features.constData())return;
+        if(result.action=="select"||result.action=="append"){
+            if(!active()->shown()||active()->opacity<=0)return;
+            select(id,result.rows);
+            notify(QString("「%1」已选 %2 个要素   Ctrl+J 定位   Ctrl+Shift+A 清空")
+                   .arg(source.name).arg(result.rows.size()),4600);
+        }else if(result.action=="color"){
+            if(result.classIndex<0||result.classIndex>=active()->symbol.palette.size())return;
+            changeLayer("修改分类颜色",[&](Layer& l){l.symbol.palette[result.classIndex]=result.color;});
+        }else command(result.action);
+    });
     connect(layers,&LayersPane::orderChanged,this,[this](LayerTree order) {
         guard(this,[&]{
             if(order==layerTree(project))return;
@@ -350,8 +368,10 @@ void MainWindow::commit(Project next,const QString& label,int merge,bool changeV
     syncGroups(next);
     undo.push(new HistoryCommand(*this,std::move(next),label,merge,changeView));
 }
-void MainWindow::restore(const Project& next,bool changeView) {
-    auto view=project.view;
+void MainWindow::restore(const Project& next,const Project& from,bool changeView) {
+    // The history stores edits. Panning another tab, or folding a folder
+    // after an edit, should survive subsequent undo even if tabs are reordered.
+    auto previous=project;
     const bool switching=project.mapId!=next.mapId;
     bool changeTarget=switching||project.active!=next.active;
     if(switching){
@@ -360,7 +380,38 @@ void MainWindow::restore(const Project& next,bool changeView) {
     }
     bool newReference=project.crs!=next.crs||project.layers.isEmpty()||next.layers.isEmpty();
     project=next;
-    if (!changeView && view.isValid())project.view=view;
+    const auto findMap=[](const Project& p,QUuid id)->const MapState*{
+        for(int i=0;i<p.mapCount();++i)if(mapAt(p,i).mapId==id)return &mapAt(p,i);
+        return nullptr;
+    };
+    for(int i=0;i<project.mapCount();++i){
+        auto& map=mapAt(project,i);
+        const auto* live=findMap(previous,map.mapId);
+        const auto* old=findMap(from,map.mapId);
+        if(!live||!old)continue;
+        if(old->view==map.view&&!map.layers.isEmpty()&&live->crs==map.crs&&live->view.isValid())
+            map.view=live->view;
+        if(i!=project.mapIndex){
+            QHash<QUuid,const Layer*> revisions;
+            for(const auto& l:live->layers)revisions.insert(l.id,&l);
+            for(int k=0;k<map.layers.size();++k){
+                const auto& l=map.layers.at(k);
+                const auto* src=revisions.value(l.id);
+                if(!src)continue;
+                if(src->id==live->active&&old->active==map.active)map.active=live->active;
+                if(src->data.features.constData()==l.data.features.constData()&&src->selected!=l.selected)
+                    map.layers[k].selected=src->selected;
+            }
+        }
+        if(map.groups!=live->groups){
+            QHash<QUuid,bool> previousFold,currentFold;
+            for(const auto& g:old->groups)previousFold[g.id]=g.folded;
+            for(const auto& g:live->groups)currentFold[g.id]=g.folded;
+            for(auto& g:map.groups)
+                if(previousFold.contains(g.id)&&previousFold.value(g.id)==g.folded)
+                    g.folded=currentFold.value(g.id,g.folded);
+        }
+    }
     if(changeTarget || project.layers.isEmpty())setMode(Mode::Explore);
     refresh(changeView);
     if(switching){resetTrail();notify("已切换到「"+project.mapName+"」");}
