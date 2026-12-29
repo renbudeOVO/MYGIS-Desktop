@@ -1,14 +1,28 @@
-# MYGIS 2.0 · 中文桌面 GIS
+# MYGIS 2.1 · 中文地图工作室
 
-**[下载 Windows x64 单文件版](https://github.com/renbudeOVO/MYGIS-Desktop/releases/download/v2.0.0/MYGIS-2.0.0-Windows-x64.exe)**　·　[便携 ZIP](https://github.com/renbudeOVO/MYGIS-Desktop/releases/download/v2.0.0/MYGIS-2.0.0-Windows-x64.zip)　·　[版本说明与校验值](https://github.com/renbudeOVO/MYGIS-Desktop/releases/tag/v2.0.0)　·　[从源码构建](docs/BUILD.md)
+MYGIS 是一款本地运行的 Windows x64 桌面 GIS，起源于大学 GIS 课程设计。在虚构的青屿湾，你可以先看「公交与街区」，找出离车站远的地块，切到「地形概览」转动山体，再把两张图印成一本小图册。练习数据由软件生成，操作时无需联网。
 
-哪片住宅区离车站太远？过河要绕多远？一张卫星影像里哪些地方植被更多？MYGIS 把这些问题做成了可以直接试的中文地图工具。打开软件就有一座虚构的城市「青屿湾」，包含 13 个图层、34 个公交站、810 个地块和一幅四波段影像。
+**本分支是 2.1.0 试用版源码。** [看 2.1 图解](docs/STUDIO.md) · [从源码构建](docs/BUILD.md) · [查看版本记录](CHANGELOG.md)
 
-MYGIS is an offline desktop GIS for Windows x64 with a Chinese interface, vector and raster analysis, network routing and a built-in practice city.
+公开发行的 [2.0.0](https://github.com/renbudeOVO/MYGIS-Desktop/releases/tag/v2.0.0) 仍可单独下载。下方 2.0 下载链接不包含本页的 2.1 新功能。新版可以打开旧工程，首次保存时请另存一份。2.0 无法直接打开新版工程。
 
-![MYGIS 主界面。青屿湾练习地图、图层列表与分析工具箱](docs/images/workspace.png)
+![MYGIS 2.1 的双地图标签、图层分组和按需求查找工具](docs/images/workspace.png)
 
-## 下载后怎么打开
+## 从问题开始
+
+| 想做的事 | 在 2.1 中试一试 |
+| --- | --- |
+| 说不出工具名 | 按 **Ctrl+K** 输入「图层对不上」「每个区有多少学校」或「哪里离车站远」。10 个需求指南会提示所需数据。工具分类收录 100 个入口，包含分析、编辑、查看和工程操作。 |
+| 图层越来越多 | 左侧按 Ctrl 或 Shift 多选后点「分组」。Alt 点复选框只看所选。点标签旁的 + 新建地图，右击标签可复制，Ctrl+Tab 切换。 |
+| 试一种全新的风格 | 上方「配色」可将 6 种主题应用到副本。左侧「样式与标注」调整符号、分级色带和文字，点图层色块查看分类。 |
+| 做一张可打印的地图 | **Ctrl+P** 拖动图框和图例，点「调标注」单独移动地名。「排版检查」提示溢出与遮挡。在「按区出图」里选面要素，或用「合订 PDF」汇集多张地图。 |
+| 看山的起伏 | 切到「地形概览」，点「立体地形」。左键旋转，右键平移，滚轮缩放。保存视角后，可以在排版页插入立体副图。 |
+
+想跟着做一遍，打开 **F1 → 第一张打印地图**。搜索建议来自离线词库和图层元数据，运行前请核对数据类型、波段与单位。
+
+MYGIS is an offline Windows desktop GIS with a Chinese interface, vector and raster analysis, network routing, editable map layouts and a 2.5D terrain viewer.
+
+## 公开版 2.0.0 下载与启动
 
 | 选择一个版本 | 操作 |
 | --- | --- |
@@ -19,7 +33,7 @@ MYGIS is an offline desktop GIS for Windows x64 with a Chinese interface, vector
 - 单文件版将同一套程序展开到 `%LOCALAPPDATA%\MYGIS\Desktop\runtime` 下的版本目录，约 162 MiB。关闭程序后可以删除旧的版本目录。请另选文件夹保存自己的工程和数据。
 - 此版本没有代码签名，Windows 可能提示未知发布者。请从本仓库的 [Releases](https://github.com/renbudeOVO/MYGIS-Desktop/releases) 获取程序，核对 [SHA256SUMS.txt](https://github.com/renbudeOVO/MYGIS-Desktop/releases/download/v2.0.0/SHA256SUMS.txt)。校验不符请停止运行。`Source code` 和 `MYGIS-dependency-sources.zip` 供开发者使用。
 
-## 第一次试用，找出公交服务盲区
+## 找出公交服务盲区
 
 1. 启动后按 **Ctrl+K**，搜索「盲区」，打开「查找服务盲区」。
 2. 输入选「城市地块」，参考选「公交站点」，距离填 **500 米**。使用全部要素。
@@ -46,12 +60,10 @@ MYGIS is an offline desktop GIS for Windows x64 with a Chinese interface, vector
 
 可用格式包括 GeoPackage、Shapefile、GeoJSON、CSV、Excel、KML、GeoTIFF、ENVI、IMG、JPEG 2000、netCDF、HDF4 和 HDF5。部分格式只支持读取或需要选择子数据集。具体操作以软件中的格式列表为准。
 
-工程 `.mygis` 可能引用外部文件。迁移时请连同源数据一起复制，重要数据先备份。仅打开可信工程与数据。路径分析没有实时交通及转弯限制，练习地图不代表实际地点。
+工程 `.mygis` 可能引用外部文件。换电脑时在「工程」中打包工程与数据，带走新生成的整个文件夹。重要数据请先备份。仅打开可信工程与数据。路径分析没有实时交通及转弯限制，练习地图不代表实际地点。
 
 ## 开发与反馈
 
-- [开发、构建和测试](docs/BUILD.md) · [2.0.0 发行说明](CHANGELOG.md) · [报告问题](https://github.com/renbudeOVO/MYGIS-Desktop/issues/new)
+- [开发、构建和测试](docs/BUILD.md) · [发行说明](CHANGELOG.md) · [报告问题](https://github.com/renbudeOVO/MYGIS-Desktop/issues/new)
 - 反馈时请说明 Windows 版本、MYGIS 版本、单文件版或 ZIP 版、复现步骤和文件格式。请隐去用户名、私有地理位置和敏感数据。
 - MYGIS 的项目源码按 [MIT 许可证](LICENSE) 发布。随附动态库、驱动、数据文件和其他第三方内容遵循各自许可，详见[第三方组件与源码](third_party/NOTICE.md)。
-
-MYGIS 起源于一个大学 GIS 课程项目。本仓库独立维护 2.0，保留了让初学者能亲手试出结果的设计。

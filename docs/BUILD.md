@@ -1,6 +1,6 @@
 # 从源码构建 MYGIS
 
-只想使用软件，请到 [Releases](https://github.com/renbudeOVO/MYGIS-Desktop/releases) 下载 Windows x64 的 EXE 或 ZIP。本页供修改源码和制作发行包的开发者使用。
+公开版下载请到 [Releases](https://github.com/renbudeOVO/MYGIS-Desktop/releases) 选择 Windows x64 的 EXE 或 ZIP。当前 2.1 分支为试用版，公开 2.0 下载不含这些改动。本页供修改源码和制作发行包的开发者使用。
 
 ## 本地编译
 
@@ -15,7 +15,7 @@
 
 `setup-sdk.ps1` 按 [sdk-win-64.lock](../sdk-win-64.lock) 安装独立 SDK 并核对 94 个软件包的 SHA-256。默认环境是 `.sdk`，包缓存是 `.conda-cache`。不要对这个环境单独升级 Qt 或 GDAL。已有完整缓存时可用 `-Offline`。SDK 安装只需执行一次。
 
-`build.cmd` 使用 VS 附带的工具链与 Ninja 编译 C++20 Release 版本。`test.cmd` 设置测试进程的环境并通过 CTest 运行 32 组回归测试。常规测试自行生成样本。可选的开发者数据由 `MYGIS_TEST_DATA` 和 `MYGIS_PUBLIC_FIXTURES` 指定，未设置时会跳过对应附加用例。个人工程、课程数据与外部样本不随 Git 仓库分发。
+`build.cmd` 使用 VS 附带的工具链与 Ninja 编译 C++20 Release 版本。`test.cmd` 设置测试进程的环境并通过 CTest 运行 36 组回归测试。常规测试自行生成样本。可选的开发者数据由 `MYGIS_TEST_DATA` 和 `MYGIS_PUBLIC_FIXTURES` 指定，未设置时会跳过对应附加用例。个人工程、课程数据与外部样本不随 Git 仓库分发。
 
 开发时在仓库根目录执行下列命令，给这一次运行加载 SDK 环境。
 
@@ -23,7 +23,9 @@
 cmd /d /c "call scripts\toolchain.cmd && build\bin\MYGIS.exe"
 ```
 
-程序支持 `--empty` 打开空白工程，或把文件路径作为参数。`--self-test` 后面给一个新的输出目录，可再附加多个 `.mygis` 工程路径。自检检查驱动、坐标转换、矢量导出、路网、影像运算及实际绘制，并写出 `diagnostics.json` 和窗口快照。
+可以将 `MYGIS_STRESS` 设为 `1`，额外在 `studio_tests` 检查跨地图连续 20 次撤销、保存和重开。有 `MYGIS_PUBLIC_FIXTURES/DEM/fuji30.tif` 和 `fujiWgs.tif` 时，`relief_tests` 还会连续 30 秒切换山体视角和贴图。运行完成后清除该测试变量即可恢复常规时长。
+
+程序支持 `--empty` 打开空白工程，或把文件路径作为参数。`--self-test` 后面给一个新的输出目录，可再附加多个 `.mygis` 工程路径。自检检查驱动、坐标转换、矢量导出、路网、影像运算、双地图工程、手工标注、SVG 图形与文字、地形插图、多页 PDF 及实际绘制，并写出 `diagnostics.json` 和窗口快照。
 
 ## 制作发行包
 
@@ -32,7 +34,7 @@ cmd /d /c "call scripts\toolchain.cmd && build\bin\MYGIS.exe"
 ```powershell
 python -m pip install pefile==2024.8.26
 python scripts\dependency_sources.py
-python scripts\package.py --output dist\2.0.0
+python scripts\package.py --output dist\2.1.0
 ```
 
 打包脚本要求空输出目录，解析主程序、Qt 插件、GDAL 驱动的 DLL 依赖，校验 Microsoft 运行库的 SHA-256、数字签名和版本，并写入组件清单和许可。输出包括完整便携目录、ZIP、单文件 EXE、依赖源码包和 `SHA256SUMS.txt`。单文件版使用 Windows 压缩 API 将便携目录嵌入启动器资源，在首次启动时写入当前用户的本地应用数据目录。可用 `--stage-only` 仅生成便携目录。
@@ -42,7 +44,7 @@ python scripts\package.py --output dist\2.0.0
 在 PowerShell 7 中指定包含 EXE、ZIP 和校验文件的目录，再指定一个尚不存在的报告目录。运行前应从可信来源独立核对 `SHA256SUMS.txt` 的哈希。`-ChecksumDigest` 可传入原始构建时记录的该文件 SHA-256。
 
 ```powershell
-.\scripts\verify-release.ps1 -Downloads .\dist\2.0.0 -Reports .\build\release-check
+.\scripts\verify-release.ps1 -Downloads .\dist\2.1.0 -Reports .\build\release-check
 ```
 
 脚本把测试进程的 PATH 限制在 Windows 目录，故意设置冲突的 Qt、PROJ 和 GDAL 路径。它分别启动单文件版两次和解压后的便携版，校验地图绘制和分析结果，逐文件比对两版内容，并检查缺少运行库时便携入口能否报告失败。报告包含解压目录及用于检查的样本，可在核验后移除。单文件版按正常方式保留当前用户的运行库缓存。
