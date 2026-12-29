@@ -162,6 +162,11 @@ const QVector<ToolSpec>& mapCommands() {
         {"@line","新建线图层","沿地图绘制线条","line",Workflow,"画线 画折线 描边 绘制线 新建图层"},
         {"@polygon","新建面图层","沿范围边界勾画多边形","polygon",Workflow,"画面 画多边形 绘制面 画地块 新建图层"},
         {"@vertex","编辑顶点","移动、添加或移除要素顶点","edit",Workflow,"编辑节点 节点编辑 修改形状 捕捉 吸附"},
+        {"@relief","立体地形","将高程栅格变成立体地形，可旋转、调色与贴图","cube",Workflow,"高程显示 山峰 伪三维 数字高程 地形模型 透视 DEM 3D 2.5D 三维地形 起伏 高度"},
+        {"@newMap","新建地图","在同一工程中创建独立地图","maps",Workflow,"多地图 多视图 新地图 空白地图 添加地图"},
+        {"@copyMap","复制当前地图","保留当前图层与样式，独立调整副本","maps",Workflow,"地图副本 制图方案 新建视图 拷贝地图"},
+        {"@newGroup","新建图层组","建立可折叠的图层组，支持批量控制","group",Workflow,"分组管理 文件夹 添加组 新建分组 成组"},
+        {"@autoGroup","自动整理图层","保持绘制顺序，将相邻同类型图层分组","layers",Workflow,"自动分组 图层太多 按类型分组 整理图层"},
         {"@history","分析历史","查看处理参数和操作记录","clock",Workflow,"工具历史 记录 历史记录 处理过程"}
     };
     return actions;
@@ -184,138 +189,4 @@ int relevance(const QString& query,const QString& title,const QString& keywords,
     }
     return score;
 }
-QVector<const ToolSpec*> matchingTools(const QString& query) {
-    QVector<QPair<int,const ToolSpec*>> hits;
-    for(const auto* list:{&catalog(),&mapCommands()})for(const auto& t:*list) {
-        int rank=relevance(query,t.name,t.keywords+" "+t.id,t.description);
-        if(rank>=0)hits.append({rank,&t});
-    }
-    std::stable_sort(hits.begin(),hits.end(),[](const auto& a,const auto& b){return a.first>b.first;});
-    QVector<const ToolSpec*> ordered;
-    for(auto hit:hits)ordered<<hit.second;
-    return ordered;
-}
-
-namespace {
-class Tile final : public QAbstractButton {
-    const ToolSpec& def;
-public:
-    explicit Tile(const ToolSpec& t):def(t) {
-        setCursor(Qt::PointingHandCursor);
-        setFocusPolicy(Qt::TabFocus);
-        setMinimumHeight(59);
-        setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
-        setAccessibleName(def.name);setToolTip(def.name+"\n"+def.description);
-        setObjectName("action-"+def.id);
-    }
-    void keyPressEvent(QKeyEvent* event)override{
-        if(event->key()==Qt::Key_Return||event->key()==Qt::Key_Enter)click();
-        else QAbstractButton::keyPressEvent(event);
-    }
-    void paintEvent(QPaintEvent*) override {
-        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        if (underMouse() || isDown() || hasFocus()) {
-            p.setPen(Qt::NoPen);p.setBrush(isDown()?QColor("#deeee9"):QColor("#f0f7f5"));
-            p.drawRoundedRect(rect().adjusted(0,1,-1,-1),7,7);
-        }
-        bool raster=def.domain==Domain::Raster, bridge=def.domain==Domain::Bridge;
-        bool special=def.domain==Domain::Workflow;
-        auto fg=raster?"#356aab":bridge?"#735ca4":special?"#b26828":"#087869";
-        auto bg=raster?"#eaf2fd":bridge?"#f2edfc":special?"#fff2df":"#e1f4ef";
-        p.setBrush(QColor(bg));p.setPen(Qt::NoPen);
-        p.drawRoundedRect(QRect(8,12,35,35),9,9);
-        mygis::icon(def.icon,fg).paint(&p,QRect(15,19,21,21));
-        QFont f=font();f.setPixelSize(13);f.setWeight(QFont::DemiBold);p.setFont(f);
-        p.setPen(QColor("#1d3943"));
-        int w=width()-77;
-        p.drawText(QRect(54,9,w,20),Qt::AlignVCenter,p.fontMetrics().elidedText(def.name,Qt::ElideRight,w));
-        f.setPixelSize(11);f.setWeight(QFont::Normal);
-        p.setPen(QColor("#627782"));p.setFont(f);
-        p.drawText(QRect(54,30,w+6,18),Qt::AlignVCenter,p.fontMetrics().elidedText(def.description,Qt::ElideRight,w+6));
-        mygis::icon("right","#8ba3ab").paint(&p,QRect(width()-21,22,15,15));
-    }
-};
-}
-
-Toolbox::Toolbox() {
-    setObjectName("panel");setMinimumWidth(244);setMaximumWidth(450);
-    auto* body=column(this,0,0);
-    auto* top=column(nullptr,14,10);
-    auto* title=row();
-    title->addWidget(text("分析工具","heading"));title->addStretch();
-    auto* close=tool("remove",{},"收起工具箱");close->setFixedSize(26,26);
-    title->addWidget(close);top->addLayout(title);
-    connect(close,&QToolButton::clicked,this,&Toolbox::closePane);
-    search=new QLineEdit;search->setPlaceholderText("查找工具，如裁剪、NDVI");search->setObjectName("search");
-    search->setClearButtonEnabled(true);search->addAction(icon("search","#66818a"),QLineEdit::LeadingPosition);
-    top->addWidget(search);
-    auto* segments=row(nullptr,0,4);
-    filters=new QButtonGroup(this);
-    int idx=0;
-    for(auto name:{"常用","矢量","栅格","全部"}) {
-        auto* b=button(name,{},"segment");b->setCheckable(true);
-        filters->addButton(b,idx++);segments->addWidget(b,1);
-    }
-    filters->button(0)->setChecked(true);
-    top->addLayout(segments);body->addLayout(top);body->addWidget(divider());
-    auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto* content=panel();cards=column(content,8,1);
-    scroll->setWidget(content);body->addWidget(scroll,1);
-    connect(filters,&QButtonGroup::idClicked,this,[this,scroll]{
-        search->clear();rebuild();scroll->verticalScrollBar()->setValue(0);
-    });
-    connect(search,&QLineEdit::textChanged,this,[this,scroll]{rebuild();scroll->verticalScrollBar()->setValue(0);});
-    connect(search,&QLineEdit::returnPressed,this,[this] {
-        for(int i=0;i<cards->count();++i)
-            if (auto* b=qobject_cast<QAbstractButton*>(cards->itemAt(i)->widget())) {b->click();break;}
-    });
-    rebuild();
-}
-void Toolbox::rebuild() {
-    while(auto* item=cards->takeAt(0)) {
-        if(item->widget()) {item->widget()->hide();item->widget()->deleteLater();}
-        delete item;
-    }
-    int group=filters->checkedId();
-    auto q=search->text().trimmed();
-    auto header=[&](QString t){
-        auto* label=text(t,"group");label->setContentsMargins(8,7,0,6);cards->addWidget(label);
-    };
-    int count=0;
-    auto entry=[&](const ToolSpec& t) {
-        auto* b=new Tile(t);++count;
-        connect(b,&QAbstractButton::clicked,this,[this,id=t.id]{emit open(id);});cards->addWidget(b);
-    };
-    if(!q.isEmpty()) {
-        auto found=matchingTools(q);
-        if(!found.isEmpty())header(QString("工具与操作   %1").arg(found.size()));
-        for(auto* hit:found)entry(*hit);
-    }else if(group==0) {
-        header("常用分析");
-        for(auto id:{"farther","buffer","route","clip","geometry","coordinates"}) entry(spec(id));
-        header("遥感与转换");
-        for(auto id:{"convert","stack","rclip","ndvi","formula","batch"}) entry(spec(id));
-    } else {
-        int section=-1;
-        for(const auto& t:catalog()) {
-            {
-                if (group==1 && t.domain==Domain::Raster) continue;
-                if (group==2 && t.domain==Domain::Vector) continue;
-                if (int(t.domain)!=section) {
-                    section=int(t.domain);
-                    if (section==0) header("矢量分析");
-                    if (section==1) header("遥感与地形");
-                    if (section==2) header("矢量和栅格联用");
-                    if (section==3) header("工作流程");
-                }
-            }
-            entry(t);
-        }
-    }
-    if (!count) cards->addWidget(text("没有匹配的工具。试试「投影」「距离」或「波段」。","muted",true));
-    cards->addStretch();
-}
-void Toolbox::focusSearch() {search->setFocus();search->selectAll();}
-void Toolbox::showGroup(int index) {filters->button(index)->click();}
 } // namespace mygis

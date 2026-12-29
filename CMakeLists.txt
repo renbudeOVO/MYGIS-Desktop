@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MYGIS VERSION 2.0.0 LANGUAGES CXX)
+project(MYGIS VERSION 2.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -97,6 +97,8 @@ add_library(mygis_ui STATIC
   src/ui/attributes.h
   src/ui/tool_dialog.cpp
   src/ui/catalog.cpp
+  src/ui/tool_finder.cpp
+  src/ui/toolbox.cpp
   src/ui/layers.cpp
   src/ui/jobs.cpp
   src/ui/canvas.cpp

@@ -102,3 +102,22 @@ QTabBar::tab {padding:9px 14px; color:#59717c; border-bottom:2px solid transpare
 QTabBar::tab:selected {color:#0a756a; border-bottom:2px solid #0a8476; font-weight:600;}
 QGroupBox {border:1px solid #dce5e7; border-radius:7px; margin:10px 0 1px 0; padding:15px 8px 8px;}
 QGroupBox::title {subcontrol-origin:margin; left:10px; padding:0 4px; font-weight:600; color:#34525b;}
+
+/* Discovery and task navigation */
+QFrame#suggestBox {background:transparent;}
+QLabel#keyCap {font-family:"Segoe UI";font-size:11px;padding:2px 6px;border:1px solid #dce6e8;border-radius:4px;color:#688089;}
+QLabel#suggestLabel {color:#24766a;font-size:12px;font-weight:600;}
+QLabel#suggestTitle {font-size:12px;font-weight:600;color:#15534e;}
+QPushButton#quickChoice {background:rgba(255,255,255,225);color:#165950;font-size:12px;min-height:19px;padding:4px 1px;border:1px solid rgba(26,96,87,18);border-radius:6px;}
+QPushButton#quickChoice:hover {background:white;color:#087667;border-color:#8ebeb5;}
+QPushButton#toolTab {border:none;border-bottom:2px solid transparent;border-radius:0;padding:5px 1px 7px 1px;color:#55717a;}
+QPushButton#toolTab:hover {background:#f4f8f8;}
+QPushButton#toolTab:checked {background:#fff;border-bottom:2px solid #087f71;color:#076e62;font-weight:600;}
+QPushButton#finderBack {border:none;color:#11766a;background:#f1f7f6;border-radius:6px;text-align:left;font-size:12px;padding:6px;}
+QPushButton#finderBack:hover {background:#dff2ed;}
+QLabel#finderHeading {color:#33545b;font-weight:600;font-size:13px;}
+QLabel#finderNote {color:#536f77; font-size:12px;background:#eef6f5;border:1px solid #e2f0ec;padding:5px;border-radius:7px;}
+QLabel#stepNote {color:#4f6c76;font-size:12px;}
+QToolButton#favorite {background:transparent;border:none;padding:3px;}
+QToolButton#favorite:hover {background:#f4f6f8;}
+QToolButton#favorite:checked {background:#fff3d8;}

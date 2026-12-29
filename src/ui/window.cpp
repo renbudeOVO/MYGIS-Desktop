@@ -78,10 +78,10 @@ void MainWindow::menuActions(QMenu* menu,const QVector<QStringList>& items) {
     }
 }
 void MainWindow::setupHeader(QVBoxLayout* root) {
-    auto* header=panel("brand");header->setFixedHeight(55);
+    auto* header=panel("brand");header->setFixedHeight(46);
     auto* line=row(header,0,7);line->setContentsMargins(15,0,14,0);
     auto* logo=new QLabel;logo->setPixmap(QIcon(":/brand.svg").pixmap(QSize(36,36),devicePixelRatioF()));
-    line->addWidget(logo);line->addWidget(text("MYGIS","wordmark"));auto* version=text("2.0","version");version->setFixedHeight(21);line->addWidget(version,0,Qt::AlignVCenter);
+    line->addWidget(logo);line->addWidget(text("MYGIS","wordmark"));auto* version=text("2.1","version");version->setFixedHeight(21);line->addWidget(version,0,Qt::AlignVCenter);
     line->addSpacing(14);
     auto* file=tool("folder","工程","工程文件与最近记录","nav");
     auto* popup=new QMenu(file);
@@ -115,7 +115,7 @@ void MainWindow::setupHeader(QVBoxLayout* root) {
     root->addWidget(header);
 }
 void MainWindow::setupToolbar(QVBoxLayout* root) {
-    auto* bar=panel("toolbar");bar->setFixedHeight(53);
+    auto* bar=panel("toolbar");bar->setFixedHeight(48);
     auto* line=row(bar,0,4);line->setContentsMargins(15,0,13,0);
     auto* add=button("添加数据","plus","primary");
     add->setToolTip("导入一个或多个图层  Ctrl+I");line->addWidget(add);
@@ -160,10 +160,10 @@ void MainWindow::setupToolbar(QVBoxLayout* root) {
 void MainWindow::setupBody(QVBoxLayout* root) {
     vertical=new QSplitter(Qt::Vertical);vertical->setHandleWidth(3);vertical->setChildrenCollapsible(false);
     horizontal=new QSplitter(Qt::Horizontal);horizontal->setChildrenCollapsible(false);horizontal->setHandleWidth(2);
-    layers=new LayersPane(project);tools=new Toolbox;
+    layers=new LayersPane(project);tools=new Toolbox(project);
     canvas=new Canvas(project);canvas->buildEditTools();
     horizontal->addWidget(layers);horizontal->addWidget(canvas);horizontal->addWidget(tools);
-    horizontal->setStretchFactor(1,1);horizontal->setSizes({253,900,302});
+    horizontal->setStretchFactor(1,1);horizontal->setSizes({257,900,308});
     table=new AttributePane;
     vertical->addWidget(horizontal);vertical->addWidget(table);vertical->setStretchFactor(0,1);table->hide();
     root->addWidget(vertical,1);
@@ -315,7 +315,7 @@ void MainWindow::updateTitle() {
     const auto full=(undo.isClean()?QString{}:"•  ")+name;
     title->setText(title->fontMetrics().elidedText(full,Qt::ElideMiddle,std::max(150,width()-795)));
     title->setToolTip(filename.isEmpty()?full:QDir::toNativeSeparators(filename));
-    setWindowTitle(full+" — MYGIS 2.0");
+    setWindowTitle(full+" — MYGIS 2.1");
 }
 void MainWindow::showTools(bool visible) {
     tools->setVisible(visible);toolboxToggle->setChecked(visible);
@@ -331,6 +331,7 @@ void MainWindow::refresh(bool reset) {
     if(activeRow()<0)project.active=project.layers.isEmpty()?QUuid{}:project.layers.constFirst().id;
     const auto* l=active();
     layers->refresh();
+    tools->sync();
     if(inspector)inspector->hide();
     if(!l || l->raster)table->hide();
     if(!table->isHidden())table->setLayer(l);
@@ -384,6 +385,7 @@ void MainWindow::setActive(QUuid id) {
     if(canvas->currentMode()>=Mode::Point || (active()->raster&&canvas->currentMode()==Mode::Select))setMode(Mode::Explore);
     if(inspector)inspector->hide();
     layers->syncSelection();
+    tools->sync();
     if(!table->isHidden()) {
         if(active()->raster)table->hide();else table->setLayer(active());
     }

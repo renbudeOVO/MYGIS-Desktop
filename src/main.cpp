@@ -18,7 +18,7 @@ int main(int argc,char** argv) {
     QCoreApplication::setOrganizationName("MYGIS");
     QCoreApplication::setApplicationName("MYGIS Desktop");
     QCoreApplication::setApplicationVersion(MYGIS_VERSION);
-    QApplication::setApplicationDisplayName("MYGIS 2.0");
+    QApplication::setApplicationDisplayName("MYGIS 2.1");
     QLocale::setDefault(QLocale(QLocale::Chinese,QLocale::China));
     QTranslator chinese;
     QStringList folders{QCoreApplication::applicationDirPath()+"/translations",
