@@ -185,7 +185,7 @@ class ProfileWindow final:public QDialog {
         band->clear();
         for(int i=0;i<layer.image.bands;++i)band->addItem(layer.image.bandNames.value(i),i+1);
         preview.crs=layer.crs();
-        Layer copy=layer;copy.visible=true;copy.opacity=1;copy.rasterStyle.red=1;
+        Layer copy=layer;copy.visible=true;copy.groupEnabled=true;copy.opacity=1;copy.rasterStyle.red=1;
         copy.rasterStyle.mode="pseudo";copy.rasterStyle.ramp="land";copy.rasterStyle.stretch="percent";
         copy.rasterStyle.hideZero=false;copy.rasterStyle.reversed=false;copy.rasterStyle.gamma=1;
         preview.layers={copy};preview.active=copy.id;preview.view=layer.image.bounds;

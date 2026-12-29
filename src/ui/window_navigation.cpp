@@ -1,3 +1,4 @@
+#include "core/maps.h"
 #include "ui/window.h"
 #include "ui/layers.h"
 #include "ui/widgets.h"
@@ -172,8 +173,11 @@ void MainWindow::findOnMap(){
         canvas->fit(Transform(mark.crs,project.crs)(mark.view),0);notify("已定位到「"+mark.name+"」。");return;
     }
     setMode(Mode::Explore);setActive(chosen.layer);
-    if(active()&&(!active()->visible||active()->opacity<=0))
-        changeLayer("显示搜索结果",[](Layer& l){l.visible=true;if(l.opacity<=0)l.opacity=1;});
+    if(active()&&(!active()->shown()||active()->opacity<=0)) {
+        auto next=project;revealLayer(next,chosen.layer);
+        if(next.layers[activeRow()].opacity<=0)next.layers[activeRow()].opacity=1;
+        commit(std::move(next),"显示搜索结果");
+    }
     select(chosen.layer,{chosen.row},false,true);zoomSelection();
     layers->revealActive();
 }

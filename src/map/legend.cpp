@@ -6,7 +6,7 @@
 namespace mygis {
 QVector<LegendEntry> layerLegend(const Layer& l){
     QVector<LegendEntry> entries;
-    if(!l.visible||l.opacity<=0)return entries;
+    if(!l.shown()||l.opacity<=0)return entries;
     if(l.raster){
         auto symbol=rasterLegend(l.image,l.rasterStyle);
         entries<<LegendEntry{{},l.name,-1};

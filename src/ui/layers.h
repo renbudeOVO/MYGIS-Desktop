@@ -1,33 +1,39 @@
 #pragma once
-#include "core/model.h"
+#include "core/maps.h"
 #include <QFrame>
 class QLabel;
-class QListWidget;
+class QTreeWidget;
+class QTreeWidgetItem;
 class QSlider;
 class QLineEdit;
 namespace mygis {
-class LayersPane final : public QFrame {
+class LayersPane final:public QFrame {
     Q_OBJECT
     Project& project;
-    QListWidget* list;
+    QTreeWidget* list;
     QLineEdit* filter;
     QLabel* count;
     QLabel* description;
     QLabel* opacityText;
     QSlider* opacity;
     bool updating=false;
-    void menu(const QPoint& pos);
+    QUuid displayedMap;
+    QHash<QUuid,QTreeWidgetItem*> rows;
+    void menu(const QPoint& pos,QTreeWidgetItem* target=nullptr);
     void filterItems();
+    void orderFromTree();
 public:
     explicit LayersPane(Project& project);
     void refresh();
     void syncSelection();
     void revealActive();
+    QVector<QUuid> selectedIds() const;
 signals:
     void command(QString action);
     void activate(QUuid id);
-    void orderChanged(QVector<QUuid> ids);
+    void orderChanged(mygis::LayerTree tree);
+    void manage(QString action,QUuid group,QVector<QUuid> ids,int map);
     void toggle(QUuid id);
     void opacityChanged(double value);
 };
-}
+} // namespace mygis

@@ -1,3 +1,4 @@
+#include "core/maps.h"
 #include "core/demo.h"
 #include "core/geo.h"
 #include "core/output.h"
@@ -362,7 +363,19 @@ Project sampleProject(const QString& directory) {
         Layer l;l.raster=true;l.source=i?dem:ortho;l.name=i?"高程 DEM":"多光谱 RGB + 近红外";
         l.visible=false;l.image=i?terrain:readRaster(ortho);p.layers.append(l);
     }
+    p.mapName="公交与街区";
     p.active=stops.id;
+    newGroup(p,"交通与地名",{labels.id,stops.id,routes.id,bridges.id});
+    newGroup(p,"城市底图",{water.id,parks.id,streets.id,buildings.id,blocks.id});
+    newGroup(p,"地形与影像",{contoursLayer.id,forest.id,p.layers.at(11).id,p.layers.at(12).id});
+    p.groups[1].folded=true;p.groups[2].folded=true;
+    MapState hills;hills.mapName="地形概览";hills.crs=p.crs;hills.view=p.view;
+    auto height=p.layers.constLast();
+    height.groupId={};height.visible=true;height.rasterStyle.mode="pseudo";height.rasterStyle.ramp="land";
+    hills.layers={labels,water,contoursLayer,height};hills.active=height.id;
+    newGroup(hills,"地名与水系",{labels.id,water.id});
+    newGroup(hills,"高程与等高线",{contoursLayer.id,height.id});
+    p.otherMaps<<hills;
     return p;
 }
 }

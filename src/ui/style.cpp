@@ -203,7 +203,7 @@ class Style final:public QDialog {
         started=revisions;
         try {
             auto layer=read();
-            layer.visible=true;layer.selected.clear();
+            layer.visible=true;layer.groupEnabled=true;layer.selected.clear();
             legend->clear();
             const auto& s=layer.symbol;
             for(int i=0;i<s.palette.size();++i) {

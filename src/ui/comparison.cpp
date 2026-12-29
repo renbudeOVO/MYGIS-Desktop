@@ -190,7 +190,7 @@ struct Side {
             for(auto& l:scene.layers)l.selected.clear();
             return;
         }
-        auto l=project.layers[id];l.visible=true;l.opacity=1;l.selected.clear();
+        auto l=project.layers[id];l.visible=true;l.groupEnabled=true;l.opacity=1;l.selected.clear();
         auto mode=style->currentData().toString();
         if(l.raster&&mode!="default"){
             auto& s=l.rasterStyle;s={};

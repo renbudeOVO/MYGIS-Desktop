@@ -89,6 +89,9 @@ struct Layer {
     Symbol symbol;
     QSet<int> selected;
     QJsonObject sourceState; // observed when loaded, never refreshed behind the user's back
+    QUuid groupId;
+    bool groupEnabled = true; // derived from the parent, not persisted
+    bool shown() const {return visible && groupEnabled;}
     QString crs() const { return raster ? image.crs : data.crs; }
 };
 using Layers = QVector<Layer>;
@@ -96,7 +99,15 @@ struct Bookmark {
     QString name,crs;
     QRectF view;
 };
-struct Project {
+struct LayerGroup {
+    QUuid id = QUuid::createUuid();
+    QString name;
+    bool visible = true;
+    bool folded = false;
+    int slot = 0; // insertion position for a group while it has no children
+    bool operator==(const LayerGroup&) const = default;
+};
+struct MapState {
     QString crs;
     QRectF view;
     Layers layers; // First row is topmost.
@@ -104,6 +115,20 @@ struct Project {
     QStringList history;
     QUuid active;
     QVector<Bookmark> bookmarks;
+    QUuid mapId = QUuid::createUuid();
+    QString mapName = "地图 1";
+    QVector<LayerGroup> groups;
+    QJsonObject printLayout;
+    QJsonObject relief;
+    QColor background = QColor("#f0f5f3");
+};
+// The active map remains addressable by existing tools. The other maps are
+// plain values, never references to a view or recursively nested projects.
+struct Project : MapState {
+    QVector<MapState> otherMaps;
+    int mapIndex = 0;
+    bool importedV2 = false;
     QStringList sourceWarnings; // transient notices for an opened project
+    int mapCount() const {return int(otherMaps.size())+1;}
 };
 }

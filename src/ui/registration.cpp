@@ -220,7 +220,7 @@ class RegistrationDialog final:public QDialog {
         if(!std::isfinite(det)||!det)problem("原始影像坐标不可逆，无法取点。");
         worldToImage=QTransform(t[5]/det,-t[4]/det,-t[2]/det,t[1]/det,
             (t[2]*t[3]-t[5]*t[0])/det,(t[4]*t[0]-t[1]*t[3])/det);
-        auto source=layer;source.visible=true;source.opacity=1;
+        auto source=layer;source.visible=true;source.groupEnabled=true;source.opacity=1;
         original.layers={source};original.crs=layer.crs();original.active=layer.id;original.view=info.bounds;
         caption->setText("1   原图   ·   "+layer.name.left(21)+QString("    %1 × %2").arg(info.width).arg(info.height));
         caption->setToolTip(layer.source);left->reset();

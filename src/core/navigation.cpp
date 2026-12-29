@@ -43,7 +43,7 @@ PlaceList findPlaces(const Project& project,const QString& query,SearchScope sco
     for(int pass=0;pass<2;++pass)for(const auto& layer:project.layers){
         bool active=project.active==layer.id;
         if(layer.raster||active!=(pass==0)||(scope==SearchScope::Active&&!active)||
-           (scope==SearchScope::Visible&&(!layer.visible||layer.opacity<=0)))continue;
+           (scope==SearchScope::Visible&&(!layer.shown()||layer.opacity<=0)))continue;
         QVector<int> indices;int preferred=-1;
         for(int c=0;c<layer.data.fields.size();++c){
             const auto& f=layer.data.fields[c];

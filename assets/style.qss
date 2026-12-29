@@ -121,3 +121,16 @@ QLabel#stepNote {color:#4f6c76;font-size:12px;}
 QToolButton#favorite {background:transparent;border:none;padding:3px;}
 QToolButton#favorite:hover {background:#f4f6f8;}
 QToolButton#favorite:checked {background:#fff3d8;}
+
+QFrame#mapStrip {background:#edf2f3;border-bottom:1px solid #dae4e5;}
+QTabBar#mapTabs {background:transparent;border:none;}
+QTabBar#mapTabs::tab {padding:7px 12px 8px 12px;min-height:17px;background:transparent;color:#547079;
+    border-top-left-radius:6px;border-top-right-radius:6px;margin:0 1px;font-size:12px;}
+QTabBar#mapTabs::tab:selected {background:#fff;color:#105d57;font-weight:600;border-top:2px solid #0c8e79;padding-top:5px;}
+QTabBar#mapTabs::tab:hover:!selected {background:#e1ebeb;}
+QToolButton#reliefButton {font-weight:600;font-size:12px;background:transparent;padding:3px 6px;color:#335b64;}
+QToolButton#reliefButton:hover,QToolButton#newMapButton:hover {background:#d9e8e8;}
+QTreeWidget#layers {background:#fff;border:none;selection-background-color:transparent;padding:0 3px;outline:none;show-decoration-selected:0;}
+QTreeWidget#layers::branch {background:white;image:none;border:none;}
+QTreeWidget#layers::item {border:none;background:transparent;}
+QTreeWidget#layers::item:selected,QTreeWidget#layers::item:hover {border:none;background:transparent;}

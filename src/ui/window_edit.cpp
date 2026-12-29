@@ -1,3 +1,4 @@
+#include "core/maps.h"
 #include "ui/window.h"
 #include "ui/dialogs.h"
 #include "ui/jobs.h"
@@ -18,7 +19,7 @@ void MainWindow::beginDraw(Mode mode) {
     if(mode==Mode::Vertex||mode==Mode::Explore) {
         auto* l=active();
         if(!l||l->raster)problem("请先选择一个矢量图层。");
-        if(!l->visible||l->opacity==0)problem("请先显示选中的图层，确保能看见编辑位置。");
+        if(!l->shown()||l->opacity==0)problem("请先显示选中的图层，确保能看见编辑位置。");
         if(mode==Mode::Vertex) {
             if(l->selected.size()!=1)problem("请先用「识别」选中一个要素，再选择编辑顶点。");
             int i=*l->selected.cbegin();
@@ -83,7 +84,7 @@ void MainWindow::newFeature(Geometry shape) {
 void MainWindow::editVertex(QPointF position,double radius,bool insert) {
     guard(this,[&] {
         const auto* l=active();
-        if(!l||l->raster||!l->visible||l->opacity<=0||l->selected.size()!=1)
+        if(!l||l->raster||!l->shown()||l->opacity<=0||l->selected.size()!=1)
             problem("请显示图层并选择一个要素。");
         int i=*l->selected.cbegin();
         const auto& g=l->data.features.at(i).geom;
@@ -96,7 +97,7 @@ void MainWindow::editVertex(QPointF position,double radius,bool insert) {
 void MainWindow::moveVertex(QPointF from,QPointF to,double radius) {
     guard(this,[&] {
         const auto* l=active();
-        if(!l || l->raster || !l->visible || l->opacity<=0 || l->selected.size()!=1)problem("请显示图层并选择一个要素。");
+        if(!l || l->raster || !l->shown() || l->opacity<=0 || l->selected.size()!=1)problem("请显示图层并选择一个要素。");
         int i=*l->selected.cbegin();
         auto geom=shiftedVertex(l->data.features.at(i).geom,l->crs(),project.crs,from,to,radius);
         changeLayer("移动顶点",[&](Layer& x){x.data.features[i].geom=geom;x.embedded=true;});
@@ -114,7 +115,7 @@ void MainWindow::zoomSelection() {
         area.setSize(area.size().expandedTo(canvas->view().size()/6.));
         area.moveCenter(center);
     }
-    if(!l->visible)changeLayer("显示图层",[](Layer& x){x.visible=true;});
+    if(!l->shown()){auto next=project;revealLayer(next,l->id);commit(std::move(next),"显示图层");}
     canvas->fit(area,.22);
 }
 void MainWindow::deleteSelection() {

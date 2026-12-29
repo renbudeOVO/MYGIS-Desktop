@@ -20,6 +20,7 @@ class QMenu;
 class QVBoxLayout;
 class QHBoxLayout;
 class QShortcut;
+class QTabBar;
 
 namespace mygis {
 class LayersPane;
@@ -61,6 +62,8 @@ class MainWindow final: public QMainWindow {
     QSplitter* horizontal=nullptr;
     QSplitter* vertical=nullptr;
     QToolButton* toolboxToggle=nullptr;
+    QToolButton* layersToggle=nullptr;
+    QTabBar* mapTabs=nullptr;
     AttributePane* table=nullptr;
     Canvas* canvas=nullptr;
     QWidget* welcome=nullptr;
@@ -81,6 +84,11 @@ class MainWindow final: public QMainWindow {
     void setupHeader(QVBoxLayout* layout);
     void setupToolbar(QVBoxLayout* layout);
     void setupBody(QVBoxLayout* layout);
+    QWidget* mapPanel();
+    void syncTabs();
+    void changeMap(int index);
+    bool mapCommand(const QString& action);
+    void groupAction(QString action,QUuid group,QVector<QUuid> ids,int mapIndex);
     void setupFooter(QVBoxLayout* layout);
     void signalsAndKeys();
     void menuActions(QMenu* menu,const QVector<QStringList>& actions);

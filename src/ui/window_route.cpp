@@ -1,3 +1,4 @@
+#include "core/maps.h"
 #include "ui/window.h"
 #include "ui/jobs.h"
 #include "ui/widgets.h"
@@ -90,7 +91,7 @@ void MainWindow::planRoute(bool service) {
     auto* source=box();int priority=-1;
     for(const auto& l:project.layers)if(lineLayer(l)) {
         source->addItem(l.name+"  ·  "+layerSummary(l),l.id);
-        int score=(l.id==project.active?12:0)+(l.visible?1:0)+
+        int score=(l.id==project.active?12:0)+(l.shown()?1:0)+
             (l.name.contains("道路")||l.name.contains("road",Qt::CaseInsensitive)?8:0);
         if(score>priority){priority=score;source->setCurrentIndex(source->count()-1);}
     }
@@ -233,9 +234,9 @@ void MainWindow::planRoute(bool service) {
              limitSites->isChecked(),limitTargets->isChecked(),flow->currentIndex()==0,budget->value());
         return;
     }
-    if(!requireLayer(project,routeLayer).visible) {
+    if(!requireLayer(project,routeLayer).shown()) {
         auto next=project;
-        for(auto& l:next.layers)if(l.id==routeLayer)l.visible=true;
+        revealLayer(next,routeLayer);
         commit(std::move(next),"显示道路图层");
     }
     setMode(Mode::Route);

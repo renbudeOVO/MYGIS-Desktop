@@ -14,7 +14,7 @@ std::optional<Candidate> snapTo(const Project& scene,const DisplayCache& cache,Q
     auto find=[&](bool edge){
         double distance=tolerance;
         for(auto& layer:scene.layers){
-            if(!layer.visible||layer.raster||layer.opacity<=0)continue;
+            if(!layer.shown()||layer.raster||layer.opacity<=0)continue;
             if(layer.id!=scene.active&&(mode==Snap::ActiveVertices||scene.crs.isEmpty()))continue;
             auto draw=cache.value(layer.id);
             // A pending redraw may contain an older snapshot of this feature.

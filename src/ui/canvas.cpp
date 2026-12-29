@@ -157,7 +157,7 @@ void Canvas::beginDraw() {
         frame={};compass->hide();emit scaleChanged(0);emit drawError({});update();return;
     }
     const double dpr=devicePixelRatioF();
-    RenderOptions options{size()*dpr,dpr};
+    RenderOptions options{size()*dpr,dpr};options.background=project.background;
     Project scene=project;scene.view=view();
     cancel=std::make_shared<Task>();
     awaitingFrame=true;
@@ -231,7 +231,7 @@ void Canvas::paintEvent(QPaintEvent*) {
     if(mode==Mode::Vertex) {
         auto draw=frame.cache.value(project.active);
         if(draw)for(const auto& layer:std::as_const(project.layers)) {
-            if(layer.id!=project.active||!layer.visible||layer.opacity<=0||layer.selected.size()!=1||
+            if(layer.id!=project.active||!layer.shown()||layer.opacity<=0||layer.selected.size()!=1||
                draw->source.features.constData()!=layer.data.features.constData())continue;
             int i=*layer.selected.cbegin();
             if(i<0||i>=draw->map.features.size())continue;
@@ -287,7 +287,7 @@ void Canvas::hit(QPointF screen,Qt::KeyboardModifiers keys) {
     const bool boxSelect=mode==Mode::Select && (anchor-screen).manhattanLength()>5;
     const auto point=world(screen);
     auto find=[&](const Layer& l)->bool {
-        if(!l.visible||l.opacity<=0) return false;
+        if(!l.shown()||l.opacity<=0) return false;
         if(l.raster) {
             if(mode==Mode::Explore && layerExtent(l,project.crs).contains(point)) {
                 emit sample(l.id,point);return true;

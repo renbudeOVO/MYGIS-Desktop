@@ -1,5 +1,6 @@
 #include "ui/window.h"
 #include "ui/layers.h"
+#include "core/maps.h"
 #include "ui/catalog.h"
 #include "ui/widgets.h"
 #include "ui/jobs.h"
@@ -45,7 +46,7 @@ public:
     int id() const override{return mergeId;}
     bool mergeWith(const QUndoCommand* cmd) override {
         auto* next=dynamic_cast<const HistoryCommand*>(cmd);
-        if(!next || mergeId<0 || next->after.active!=after.active)return false;
+        if(!next || mergeId<0 || next->after.mapId!=after.mapId || next->after.active!=after.active)return false;
         after=next->after;return true;
     }
     void undo() override {win.restore(before,changeView);}
@@ -117,6 +118,9 @@ void MainWindow::setupHeader(QVBoxLayout* root) {
 void MainWindow::setupToolbar(QVBoxLayout* root) {
     auto* bar=panel("toolbar");bar->setFixedHeight(48);
     auto* line=row(bar,0,4);line->setContentsMargins(15,0,13,0);
+    layersToggle=tool("panel","","显示或隐藏图层面板  Ctrl+L");
+    layersToggle->setCheckable(true);layersToggle->setChecked(true);line->addWidget(layersToggle);
+    connect(layersToggle,&QToolButton::clicked,this,[this](bool on){layers->setVisible(on);});
     auto* add=button("添加数据","plus","primary");
     add->setToolTip("导入一个或多个图层  Ctrl+I");line->addWidget(add);
     connect(add,&QPushButton::clicked,this,&MainWindow::chooseData);
@@ -162,7 +166,7 @@ void MainWindow::setupBody(QVBoxLayout* root) {
     horizontal=new QSplitter(Qt::Horizontal);horizontal->setChildrenCollapsible(false);horizontal->setHandleWidth(2);
     layers=new LayersPane(project);tools=new Toolbox(project);
     canvas=new Canvas(project);canvas->buildEditTools();
-    horizontal->addWidget(layers);horizontal->addWidget(canvas);horizontal->addWidget(tools);
+    horizontal->addWidget(layers);horizontal->addWidget(mapPanel());horizontal->addWidget(tools);
     horizontal->setStretchFactor(1,1);horizontal->setSizes({257,900,308});
     table=new AttributePane;
     vertical->addWidget(horizontal);vertical->addWidget(table);vertical->setStretchFactor(0,1);table->hide();
@@ -200,21 +204,19 @@ void MainWindow::setupFooter(QVBoxLayout* root) {
 void MainWindow::signalsAndKeys() {
     connect(layers,&LayersPane::command,this,&MainWindow::command);
     connect(layers,&LayersPane::activate,this,&MainWindow::setActive);
-    connect(layers,&LayersPane::orderChanged,this,[this](QVector<QUuid> order) {
-        if(order.size()!=project.layers.size())return;
-        Project next=project;
-        next.layers.clear();
-        for(auto id:order) {
-            auto it=std::find_if(project.layers.cbegin(),project.layers.cend(),[id](const Layer& l){return l.id==id;});
-            if(it==project.layers.cend())return;
-            next.layers<<*it;
-        }
-        commit(std::move(next),"调整图层顺序");
+    connect(layers,&LayersPane::manage,this,&MainWindow::groupAction);
+    connect(layers,&LayersPane::orderChanged,this,[this](LayerTree order) {
+        guard(this,[&]{
+            if(order==layerTree(project))return;
+            auto next=project;applyTree(next,order);commit(std::move(next),"调整图层及分组顺序");
+        });
+        layers->refresh();
     });
     connect(layers,&LayersPane::toggle,this,[this](QUuid id){
         auto next=project;
-        for(auto& l:next.layers) if(l.id==id) {
-            l.visible=!l.visible;break;
+        for(auto& l:next.layers)if(l.id==id){
+            if(!l.groupEnabled)revealLayer(next,id);else l.visible=!l.visible;
+            break;
         }
         commit(std::move(next),"显示或隐藏图层");
     });
@@ -301,7 +303,7 @@ void MainWindow::signalsAndKeys() {
     bind("Ctrl+Z","undo");bind("Ctrl+Y","redo");bind("Ctrl+Shift+Z","redo");
     bind("Ctrl+K","tools");bind("F6","table");bind("F1","help");bind("Del","delete");
     bind("Ctrl+Shift+A","clear");bind("Ctrl+J","zoomSelection");bind("F2","rename");
-    bind("Ctrl+Shift+F","query");
+    bind("Ctrl+Shift+F","query");bind("Ctrl+L","layers");bind("Ctrl+Tab","nextMap");bind("Ctrl+Shift+Tab","previousMap");
 }
 void MainWindow::notify(const QString& msg,int ms) {
     notification->setText(msg.left(240));notification->setToolTip(msg);
@@ -328,6 +330,7 @@ int MainWindow::activeRow() const {
     return -1;
 }
 void MainWindow::refresh(bool reset) {
+    syncTabs();
     if(activeRow()<0)project.active=project.layers.isEmpty()?QUuid{}:project.layers.constFirst().id;
     const auto* l=active();
     layers->refresh();
@@ -343,17 +346,24 @@ void MainWindow::refresh(bool reset) {
     hint(!l?"点击添加数据，或拖动文件到地图":instruction(canvas->currentMode()));
 }
 void MainWindow::commit(Project next,const QString& label,int merge,bool changeView) {
+    syncGroups(next);
     undo.push(new HistoryCommand(*this,std::move(next),label,merge,changeView));
 }
 void MainWindow::restore(const Project& next,bool changeView) {
     auto view=project.view;
-    bool changeTarget=project.active!=next.active;
+    const bool switching=project.mapId!=next.mapId;
+    bool changeTarget=switching||project.active!=next.active;
+    if(switching){
+        changeView=true;
+        table->hide();if(inspector)inspector->hide();notification->hide();
+    }
     bool newReference=project.crs!=next.crs||project.layers.isEmpty()||next.layers.isEmpty();
     project=next;
     if (!changeView && view.isValid())project.view=view;
     if(changeTarget || project.layers.isEmpty())setMode(Mode::Explore);
     refresh(changeView);
-    if(newReference)resetTrail();
+    if(switching){resetTrail();notify("已切换到「"+project.mapName+"」");}
+    else if(newReference)resetTrail();
     else if(changeView){viewTrail.visit(canvas->view());trailClock.invalidate();}
 }
 void MainWindow::changeLayer(const QString& label,const std::function<void(Layer&)>& mutate,int merge) {
@@ -517,6 +527,7 @@ void MainWindow::openTool(const QString& id) {
 }
 void MainWindow::command(const QString& action) {
     guard(this,[&] {
+        if(mapCommand(action))return;
         if(action=="quit"){close();return;}
         if(action=="new"){newProject();return;}
         if(action=="sample"){newProject(true);return;}
@@ -590,6 +601,7 @@ void MainWindow::command(const QString& action) {
             commit(std::move(next),"移除图层",-1,project.layers.size()==1);
             notify("图层已移除，原文件保持不变。按 Ctrl+Z 撤销。");
         } else if(action=="isolate" || action=="showall") {
+            for(auto& g:next.groups)g.visible=true;
             for(auto& l:next.layers)l.visible=action=="showall"||l.id==next.active;
             commit(std::move(next),action=="showall"?"全部显示":"单独显示");
         } else {
@@ -599,7 +611,7 @@ void MainWindow::command(const QString& action) {
             if(action=="top")to=0;
             if(action=="bottom")to=int(next.layers.size())-1;
             if(to!=i && to>=0 && to<next.layers.size()) {
-                next.layers.move(i,to);
+                moveLayer(next,project.active,action);
                 commit(std::move(next),"图层排序");
             }
         }

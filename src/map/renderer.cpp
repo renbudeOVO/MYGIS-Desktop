@@ -147,7 +147,7 @@ QRectF fitBounds(const QRectF& r,const QSize& size,double padding) {
 }
 QRectF allBounds(const Project& p) {
     QRectF area;
-    for (const auto& l:p.layers) if(l.visible) area|=layerExtent(l,p.crs);
+    for (const auto& l:p.layers) if(l.shown()) area|=layerExtent(l,p.crs);
     if (area.isEmpty()) for(const auto& l:p.layers) area|=layerExtent(l,p.crs);
     return area;
 }
@@ -203,7 +203,7 @@ Frame render(const Project& project,const RenderOptions& opt,const DisplayCache&
     for(auto it=project.layers.crbegin();it!=project.layers.crend();++it) {
         progress();
         const auto& l=*it;
-        if(!l.visible) continue;
+        if(!l.shown()) continue;
         painter.setOpacity(l.opacity);
         try {
             if (l.raster) {

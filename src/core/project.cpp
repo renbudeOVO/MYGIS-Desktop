@@ -1,3 +1,4 @@
+#include "core/maps.h"
 #include "core/project.h"
 #include "core/geo.h"
 #include "core/context.h"
@@ -210,7 +211,7 @@ Layer openLayer(const QString& path,bool raster,const QString& sublayer,const QS
     return layer;
 }
 
-void checkCompatible(const Project& p,const Layer& l) {
+void checkCompatible(const MapState& p,const Layer& l) {
     if (p.layers.isEmpty() && p.crs.isEmpty()) return;
     if (p.crs.isEmpty()!=l.crs().isEmpty())
         problem("当前地图与新图层中有一方未定义坐标系，无法保证叠加位置。请先指定真实坐标系，或新建空白工程单独查看。");
@@ -290,9 +291,9 @@ QByteArray projectRevision(const QString& filename){
         problem("无法核对已有工程。请确认文件可读，或另存为新文件。");
     return digest.result();
 }
-QByteArray saveProject(const Project& project,const QString& filename,std::optional<QByteArray> expected) {
-    QFileInfo file(filename);
-    if (file.suffix().toLower()!="mygis") problem("新版工程请保存为 .mygis 文件。");
+namespace {
+QJsonObject encodeMap(const MapState& project,const QFileInfo& file) {
+    layerTree(project);
     QJsonArray layers;
     for (const auto& l:project.layers) {
         progress();
@@ -301,12 +302,14 @@ QByteArray saveProject(const Project& project,const QString& filename,std::optio
         QJsonObject entry{{"id",l.id.toString(QUuid::WithoutBraces)},{"name",l.name},{"path",rel},
             {"sublayer",l.sublayer},{"encoding",l.encoding},{"raster",l.raster},{"visible",l.visible},
             {"crs",l.crs()},{"style",styleJson(l)}};
+        if(!l.groupId.isNull())entry["group"]=l.groupId.toString(QUuid::WithoutBraces);
         if(l.embedded && !l.raster) entry["snapshot"]=embedded(l.data);
         else entry["sourceState"]=l.sourceState.isEmpty()?describeSource(l):l.sourceState;
         layers.append(entry);
     }
     auto r=project.view;
-    QJsonObject json{{"application","MYGIS"},{"version",2},{"crs",project.crs},
+    QJsonObject json{{"mapId",project.mapId.toString(QUuid::WithoutBraces)},{"mapName",project.mapName},
+        {"background",project.background.name()},{"crs",project.crs},
         {"view",QJsonArray{r.x(),r.y(),r.width(),r.height()}},{"layers",layers},
         {"description",project.description},{"history",QJsonArray::fromStringList(project.history)},
         {"active",project.active.toString(QUuid::WithoutBraces)}};
@@ -317,41 +320,42 @@ QByteArray saveProject(const Project& project,const QString& filename,std::optio
             {"view",QJsonArray{box.x(),box.y(),box.width(),box.height()}}});
     }
     if(!bookmarks.isEmpty())json["bookmarks"]=bookmarks;
-    QSaveFile target(filename);
-    auto bytes=QJsonDocument(json).toJson(QJsonDocument::Compact);
-    if (bytes.size()>1024LL*1024*1024) problem("工程将超过 1 GiB，请将大型结果单独导出后引用。");
-    if (!target.open(QIODevice::WriteOnly) || target.write(bytes)!=bytes.size())
-        problem("工程写入失败，原文件保持不变。\n"+target.errorString());
-    progress();
-    QLockFile lock(filename+".mygis-lock");
-    if(expected){
-        if(!lock.tryLock(0))problem("另一个窗口正在保存此工程。请稍后再试，或使用「工程另存为」。");
-        if(projectRevision(filename)!=*expected)throw ProjectConflict();
-    }
-    auto revision=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
-    progress();
-    if (!target.commit()) problem("无法提交工程，请检查磁盘空间和权限。\n"+target.errorString());
-    return revision;
+    QJsonArray groups;
+    for(const auto& g:project.groups)
+        groups<<QJsonObject{{"id",g.id.toString(QUuid::WithoutBraces)},{"name",g.name},
+                            {"visible",g.visible},{"folded",g.folded},{"slot",g.slot}};
+    if(!groups.isEmpty())json["groups"]=groups;
+    if(!project.printLayout.isEmpty())json["printLayout"]=project.printLayout;
+    if(!project.relief.isEmpty())json["relief"]=project.relief;
+    return json;
 }
 
-Project readProject(const QString& filename,const PathMap& replacements,QByteArray* revision) {
-    requireLocalFileName(filename);
-    QFile file(filename);
-    if (!file.open(QIODevice::ReadOnly)) problem("无法打开工程。\n"+file.errorString());
-    const QDir base=QFileInfo(filename).absoluteDir();
-    if(filename.endsWith(".txt",Qt::CaseInsensitive)&&file.size()>32LL*1024*1024)problem("旧版工程过大，请检查文件类型。");
-    if(file.size()>1024LL*1024*1024) problem("工程超出 1 GiB，请将大图层单独导出后引用。");
-    auto bytes=file.readAll();
-    if(file.error()!=QFileDevice::NoError)problem("读取工程失败，请检查文件和存储位置。");
-    if(revision)*revision=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
-    if (filename.endsWith(".txt",Qt::CaseInsensitive)) return readLegacy(bytes,base,replacements);
-    QJsonParseError error;
-    const auto doc=QJsonDocument::fromJson(bytes,&error);
-    auto json=doc.object();
-    if (error.error!=QJsonParseError::NoError || json["application"]!="MYGIS" || !json["layers"].isArray())
-        problem("工程格式损坏或不是 MYGIS 工程。");
-    if (json["version"].toInt()!=2) problem("该工程版本无法识别。");
-    Project p;
+MapState decodeMap(const QJsonObject& json,const QDir& base,const PathMap& replacements,
+                   QStringList& warnings,bool modern) {
+    if(!json["layers"].isArray() || json["layers"].toArray().size()>10000)
+        problem("地图的图层列表损坏或超出限制。");
+    MapState p;
+    if(modern){
+        p.mapId=QUuid(json["mapId"].toString());
+        p.mapName=json["mapName"].toString().simplified();
+        if(p.mapName.isEmpty()||p.mapName.size()>64||p.mapId.isNull())problem("地图名称或编号无效。");
+        auto grouped=json["groups"];
+        if(!grouped.isUndefined()&&(!grouped.isArray()||grouped.toArray().size()>10000))
+            problem("图层组列表无效。");
+        QSet<QString> names;
+        for(const auto& raw:grouped.toArray()){
+            auto obj=raw.toObject();LayerGroup g;
+            g.id=QUuid(obj["id"].toString());g.name=obj["name"].toString().simplified();
+            g.visible=obj["visible"].toBool(true);g.folded=obj["folded"].toBool(false);
+            g.slot=obj["slot"].toInt();
+            if(g.name.isEmpty()||g.name.size()>64||names.contains(g.name.toCaseFolded())||g.slot<0)
+                problem("图层组名称或顺序无效。");
+            names.insert(g.name.toCaseFolded());p.groups<<g;
+        }
+        const QColor color(json["background"].toString());
+        if(color.isValid())p.background=color;
+        p.printLayout=json["printLayout"].toObject();p.relief=json["relief"].toObject();
+    }
     p.crs=canonicalCrs(json["crs"].toString());
     auto view=json["view"].toArray();
     if(view.size()==4) {
@@ -404,7 +408,7 @@ Project readProject(const QString& filename,const PathMap& replacements,QByteArr
             }
             l=openLayer(absolute,entry["raster"].toBool(),sub,entry["encoding"].toString());
             auto changes=changedSource(l,prior);
-            if(!changes.isEmpty())p.sourceWarnings<<name+"  ·  "+changes.join("、");
+            if(!changes.isEmpty())warnings<<(modern?p.mapName+" / "+name:name)+"  ·  "+changes.join("、");
             if (l.crs().isEmpty() && !crs.isEmpty()) {
                 if (l.raster) l.image.crs=canonicalCrs(crs);else l.data.crs=canonicalCrs(crs);
             } else if(!crs.isEmpty() && !sameCrs(l.crs(),crs)) {
@@ -414,6 +418,10 @@ Project readProject(const QString& filename,const PathMap& replacements,QByteArr
         l.id=QUuid(entry["id"].toString());
         if (l.id.isNull() || ids.contains(l.id)) problem("工程包含无效或重复的图层编号。");
         ids.insert(l.id);
+        if(modern&&entry.contains("group")) {
+            l.groupId=QUuid(entry["group"].toString());
+            if(l.groupId.isNull())problem("存在无效的分组引用。");
+        }
         l.name=name;l.visible=entry["visible"].toBool(true);
         applyStyle(l,entry["style"].toObject());
         if (l.crs().isEmpty()!=p.crs.isEmpty()) problem("工程中有图层缺少坐标信息。");
@@ -421,6 +429,84 @@ Project readProject(const QString& filename,const PathMap& replacements,QByteArr
         p.layers.append(std::move(l));
     }
     if (!ids.contains(p.active) && !p.layers.isEmpty()) p.active=p.layers.first().id;
+    if(p.layers.isEmpty())p.active={};
+    layerTree(p);
+    syncGroups(p);
+    return p;
+}
+void validateMaps(const Project& p){
+    if(p.mapIndex<0||p.mapIndex>=p.mapCount()||p.mapCount()>MaxMaps)problem("工程中地图数量或活动地图无效。");
+    QSet<QUuid> ids;QSet<QString> names;
+    for(int i=0;i<p.mapCount();++i){
+        const auto& state=mapAt(p,i);
+        auto key=state.mapName.simplified().toCaseFolded();
+        if(state.mapId.isNull()||ids.contains(state.mapId)||names.contains(key)||
+           key.isEmpty()||state.mapName.size()>64)problem("工程内的地图名称或编号重复、缺失或过长。");
+        ids.insert(state.mapId);names.insert(key);
+    }
+}
+} // namespace
+
+QByteArray saveProject(const Project& project,const QString& filename,std::optional<QByteArray> expected) {
+    QFileInfo file(filename);
+    if (file.suffix().toLower()!="mygis") problem("新版工程请保存为 .mygis 文件。");
+    validateMaps(project);
+    // Old clients reject v3 instead of silently dropping other maps on save.
+    QJsonObject json=encodeMap(project,file);
+    json["application"]="MYGIS";json["version"]=3;
+    json["mapIndex"]=project.mapIndex;
+    QJsonArray other;
+    for(const auto& map:project.otherMaps)other<<encodeMap(map,file);
+    json["otherMaps"]=other;
+    QSaveFile target(filename);
+    auto bytes=QJsonDocument(json).toJson(QJsonDocument::Compact);
+    if (bytes.size()>1024LL*1024*1024) problem("工程将超过 1 GiB，请将大型结果单独导出后引用。");
+    if (!target.open(QIODevice::WriteOnly) || target.write(bytes)!=bytes.size())
+        problem("工程写入失败，原文件保持不变。\n"+target.errorString());
+    progress();
+    QLockFile lock(filename+".mygis-lock");
+    if(expected){
+        if(!lock.tryLock(0))problem("另一个窗口正在保存此工程。请稍后再试，或使用「工程另存为」。");
+        if(projectRevision(filename)!=*expected)throw ProjectConflict();
+    }
+    auto revision=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
+    progress();
+    if (!target.commit()) problem("无法提交工程，请检查磁盘空间和权限。\n"+target.errorString());
+    return revision;
+}
+
+Project readProject(const QString& filename,const PathMap& replacements,QByteArray* revision) {
+    requireLocalFileName(filename);
+    QFile file(filename);
+    if (!file.open(QIODevice::ReadOnly)) problem("无法打开工程。\n"+file.errorString());
+    const QDir base=QFileInfo(filename).absoluteDir();
+    if(filename.endsWith(".txt",Qt::CaseInsensitive)&&file.size()>32LL*1024*1024)problem("旧版工程过大，请检查文件类型。");
+    if(file.size()>1024LL*1024*1024) problem("工程超出 1 GiB，请将大图层单独导出后引用。");
+    auto bytes=file.readAll();
+    if(file.error()!=QFileDevice::NoError)problem("读取工程失败，请检查文件和存储位置。");
+    if(revision)*revision=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
+    if (filename.endsWith(".txt",Qt::CaseInsensitive)) return readLegacy(bytes,base,replacements);
+    QJsonParseError error;
+    const auto doc=QJsonDocument::fromJson(bytes,&error);
+    auto json=doc.object();
+    if (error.error!=QJsonParseError::NoError || json["application"]!="MYGIS" || !json["layers"].isArray())
+        problem("工程格式损坏或不是 MYGIS 工程。");
+    int version=json["version"].toInt();
+    if(version!=2&&version!=3)problem("该工程版本无法识别，请使用更新版本打开。");
+    Project p;
+    static_cast<MapState&>(p)=decodeMap(json,base,replacements,p.sourceWarnings,version==3);
+    p.importedV2=version==2;
+    if(version==3) {
+        auto maps=json["otherMaps"];
+        if(!maps.isArray()||maps.toArray().size()>=MaxMaps)problem("工程内地图列表无效。");
+        p.mapIndex=json["mapIndex"].toInt(-1);
+        for(auto item:maps.toArray()){
+            auto obj=item.toObject();
+            if(obj.contains("otherMaps"))problem("地图不能嵌套工程。");
+            p.otherMaps<<decodeMap(obj,base,replacements,p.sourceWarnings,true);
+        }
+        validateMaps(p);
+    }
     return p;
 }
 } // namespace mygis

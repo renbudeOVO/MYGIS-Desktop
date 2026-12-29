@@ -31,5 +31,5 @@ QStringList vectorExtensions();
 QString layerSummary(const Layer& layer);
 QJsonObject styleJson(const Layer& layer);
 void applyStyle(Layer& layer,const QJsonObject& style);
-void checkCompatible(const Project& project,const Layer& proposed);
+void checkCompatible(const MapState& project,const Layer& proposed);
 }

@@ -31,7 +31,7 @@ QVector<LegendEntry> keys(const Project& project) {
 }
 Page prepare(const Project& scene,const Layout& opt,int edge) {
     if(edge<180 || edge>7200)problem("地图输出尺寸无效。");
-    if(std::none_of(scene.layers.cbegin(),scene.layers.cend(),[](const Layer& l){return l.visible && l.opacity>0;}))
+    if(std::none_of(scene.layers.cbegin(),scene.layers.cend(),[](const Layer& l){return l.shown() && l.opacity>0;}))
         problem("请先显示要输出的图层。");
     Page p;
     if(opt.plain) {

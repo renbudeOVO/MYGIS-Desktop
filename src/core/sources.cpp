@@ -1,3 +1,4 @@
+#include "core/maps.h"
 #include "core/sources.h"
 #include "analysis/raster.h"
 #include "core/context.h"
@@ -119,9 +120,9 @@ QStringList changedSource(const Layer& layer,const QJsonObject& saved) {
 
 QStringList changedFiles(const Project& project) {
     QStringList result;
-    for(const auto& l:project.layers) {
+    for(int i=0;i<project.mapCount();++i)for(const auto& l:mapAt(project,i).layers) {
         if(l.sourceState.isEmpty() || (l.embedded&&!l.raster))continue;
-        if(!matches(l.sourceState["files"].toObject(),fileState(l)))result<<l.name;
+        if(!matches(l.sourceState["files"].toObject(),fileState(l)))result<<(project.mapCount()>1?mapAt(project,i).mapName+" / "+l.name:l.name);
     }
     return result;
 }

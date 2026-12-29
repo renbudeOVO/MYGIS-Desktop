@@ -14,6 +14,7 @@
 #include <QRegularExpression>
 #include "core/geo.h"
 #include "core/demo.h"
+#include "core/maps.h"
 #include "core/vector_io.h"
 #include <QApplication>
 #include <QCloseEvent>
@@ -200,14 +201,14 @@ bool MainWindow::load(const QString& path,bool recovery) {
     }
     clearDraft();undo.clear();project=std::move(next);demo=false;
     const bool legacy=path.endsWith(".txt",Qt::CaseInsensitive);
-    filename=recovery||legacy?QString{}:QFileInfo(path).absoluteFilePath();
+    filename=recovery||legacy||project.importedV2?QString{}:QFileInfo(path).absoluteFilePath();
     savedRevision=filename.isEmpty()?QByteArray():revision;
     if(!recovery)recordRecent(path);
     else recoveredFrom=path;
     if(recovery||legacy||!replacements.isEmpty()||!project.sourceWarnings.isEmpty())undo.resetClean();
     setMode(Mode::Explore);refresh(true);resetTrail();viewChanged=false;
     if(recovery)notify("已恢复上次工作。请用 Ctrl+S 另存工程。",7000);
-    else if(legacy)notify("已导入旧版工程。保存时会生成新的 .mygis 文件。");
+    else if(legacy||project.importedV2)notify("已打开旧版工程。首次保存请另存为 2.1 工程，保留原件。",8000);
     else if(!replacements.isEmpty())notify("数据位置已修复，保存工程后生效。");
     return true;
 }
@@ -254,12 +255,19 @@ bool MainWindow::save(bool as) {
     return true;
 }
 void MainWindow::pack() {
-    if(project.layers.isEmpty()){notify("请先添加图层。");return;}
+    int total=0,hidden=0;bool hasHistory=false,hasMarks=false;
+    for(int i=0;i<project.mapCount();++i){
+        const auto& map=mapAt(std::as_const(project),i);
+        total+=int(map.layers.size());
+        for(const auto& l:map.layers)if(!l.shown())++hidden;
+        hasHistory|=!map.history.isEmpty();hasMarks|=!map.bookmarks.isEmpty();
+    }
+    if(!total){notify("请先添加图层。");return;}
     QDialog dialog(this);dialog.setWindowTitle("打包工程与数据 · MYGIS");dialog.setMinimumWidth(485);
     auto* body=column(&dialog,20,12);
     auto* header=row();header->addWidget(glyph("folder","#118574",24));
     header->addWidget(text("打包工程与数据","title"));header->addStretch();body->addLayout(header);
-    body->addWidget(text("生成可移动的新文件夹。矢量及其属性嵌入工程，栅格按原精度复制为 GeoTIFF，保留样式与地图视野。","muted",true));
+    body->addWidget(text(QString("迁移工程内全部 %1 张地图的 %2 个图层。矢量及属性嵌入工程，栅格复制为 GeoTIFF，保留布局和样式。").arg(project.mapCount()).arg(total),"muted",true));
     auto* form=new QFormLayout;form->setVerticalSpacing(10);
     auto* folder=new QLineEdit(filename.isEmpty()?lastFolder():QFileInfo(filename).absolutePath());
     folder->setObjectName("packageParent");
@@ -267,11 +275,10 @@ void MainWindow::pack() {
     form->addRow("保存到",path);
     auto* name=new QLineEdit(filename.isEmpty()?(demo?"青屿湾":"我的地图"):QFileInfo(filename).completeBaseName()+"_工程包");
     name->setObjectName("packageName");form->addRow("新文件夹",name);body->addLayout(form);
-    int hidden=int(std::count_if(project.layers.cbegin(),project.layers.cend(),[](const Layer& l){return !l.visible;}));
     auto* all=new QCheckBox(QString("包含 %1 个隐藏图层").arg(hidden));all->setChecked(true);all->setVisible(hidden>0);
     auto* history=new QCheckBox("附带操作历史（可能包含数据名称和坐标）");
-    history->setEnabled(!project.history.isEmpty());body->addWidget(all);body->addWidget(history);
-    auto* marks=new QCheckBox("包含地图书签和收藏位置");marks->setChecked(true);marks->setVisible(!project.bookmarks.isEmpty());body->addWidget(marks);
+    history->setEnabled(hasHistory);body->addWidget(all);body->addWidget(history);
+    auto* marks=new QCheckBox("包含地图书签和收藏位置");marks->setChecked(true);marks->setVisible(hasMarks);body->addWidget(marks);
     auto* open=new QCheckBox("保存后打开文件夹");open->setChecked(true);open->setObjectName("openPackage");body->addWidget(open);
     body->addWidget(text("会复制所含图层的全部要素。分享前请检查属性中的私人信息和数据授权。","muted",true));
     auto* foot=row();foot->addStretch();auto* cancel=button("取消");auto* go=button("开始打包","save","primary");
@@ -292,7 +299,7 @@ void MainWindow::pack() {
             if(QFileInfo::exists(dest))problem("这里已有同名文件或文件夹。请换一个名称。");
             PackOptions opts{all->isChecked(),history->isChecked()};
             auto snapshot=project;snapshot.view=canvas->view();
-            if(!marks->isChecked())snapshot.bookmarks.clear();
+            if(!marks->isChecked())for(int i=0;i<snapshot.mapCount();++i)mapAt(snapshot,i).bookmarks.clear();
             QString saved;
             if(!tryTask(&dialog,"打包并验证工程",[&]{saved=packProject(snapshot,dest,opts);}))return;
             dialog.accept();

@@ -123,7 +123,7 @@ class Transfer final:public QDialog {
         for(int row=0;row<n;++row){
             if(package){
                 const auto& l=vectors.at(row);
-                table->setItem(row,0,cell(l.name,true,l.visible));
+                table->setItem(row,0,cell(l.name,true,l.shown()));
                 table->setItem(row,1,cell(QString::number(l.data.features.size())));
                 table->setItem(row,2,cell(crsId(l.crs())));
                 table->setItem(row,3,cell({}));

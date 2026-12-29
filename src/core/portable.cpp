@@ -1,3 +1,4 @@
+#include "core/maps.h"
 #include "core/portable.h"
 #include "core/geo.h"
 #include "core/project.h"
@@ -21,15 +22,20 @@ QString packProject(const Project& source,const QString& destination,const PackO
     if(!work.isValid()||!QDir(work.path()).mkdir("project"))problem("无法创建临时工程包，请检查写入权限。");
     QDir folder(work.filePath("project"));
     Project copy=source;copy.sourceWarnings.clear();
-    if(!options.includeHidden)copy.layers.removeIf([](const Layer& layer){return !layer.visible;});
-    if(copy.layers.isEmpty())problem("没有可打包的图层。请添加数据或选择包含隐藏图层。");
-    if(!options.includeHistory)copy.history.clear();
-    if(std::none_of(copy.layers.cbegin(),copy.layers.cend(),[&](const Layer& l){return l.id==copy.active;}))
-        copy.active=copy.layers.first().id;
+    int total=0;
+    for(int i=0;i<copy.mapCount();++i){
+        auto& scene=mapAt(copy,i);
+        if(!options.includeHidden)scene.layers.removeIf([](const Layer& layer){return !layer.shown();});
+        if(!options.includeHistory)scene.history.clear();
+        if(std::none_of(scene.layers.cbegin(),scene.layers.cend(),[&](const Layer& l){return l.id==scene.active;}))
+            scene.active=scene.layers.isEmpty()?QUuid{}:scene.layers.first().id;
+        total+=int(scene.layers.size());
+    }
+    if(!total)problem("没有可打包的图层。请添加数据或选择包含隐藏图层。");
     QMap<QString,Layer> images;
     int number=0;
-    for(auto& layer:copy.layers) {
-        progress(double(number++)/copy.layers.size(),"打包 "+layer.name);
+    for(int i=0;i<copy.mapCount();++i)for(auto& layer:mapAt(copy,i).layers){
+        progress(double(number++)/total,"打包 "+layer.name);
         if(!layer.raster) {
             layer.source.clear();layer.sublayer.clear();layer.sourceState={};layer.encoding.clear();
             layer.embedded=true;layer.data.warnings.clear();
@@ -57,18 +63,24 @@ QString packProject(const Project& source,const QString& destination,const PackO
     progress(.96,"写入工程及样式");
     saveProject(copy,project);
     auto check=readProject(project);
-    if(check.layers.size()!=copy.layers.size() || !check.sourceWarnings.isEmpty())
+    if(check.mapCount()!=copy.mapCount() || !check.sourceWarnings.isEmpty())
         problem("回读工程时发现数据不完整，请检查硬盘剩余空间。");
-    for(int i=0;i<copy.layers.size();++i) {
-        const auto& a=copy.layers[i];const auto& b=check.layers[i];
-        if(a.id!=b.id||a.raster!=b.raster||(!b.raster&&a.data.features.size()!=b.data.features.size()))
-            problem("打包图层完整性检查失败。");
+    for(int index=0;index<copy.mapCount();++index) {
+        const auto& original=mapAt(std::as_const(copy),index);
+        const auto& reread=mapAt(std::as_const(check),index);
+        if(original.mapId!=reread.mapId||original.layers.size()!=reread.layers.size()||
+           original.groups!=reread.groups)problem("打包地图结构检查失败。");
+        for(int i=0;i<original.layers.size();++i){
+            const auto& a=original.layers.at(i);const auto& b=reread.layers.at(i);
+            if(a.id!=b.id||a.raster!=b.raster||(!b.raster&&a.data.features.size()!=b.data.features.size()))
+                problem("打包图层完整性检查失败。");
+        }
     }
     QFile readme(folder.filePath("打开说明.txt"));
-    const auto note=QString("MYGIS 2.0 工程包\r\n\r\n用 MYGIS 打开「%1」。\r\n"
+    const auto note=QString("MYGIS 2.1 工程包\r\n\r\n用 MYGIS 2.1 或更新版本打开「%1」。\r\n"
         "请复制整个文件夹。矢量数据与样式存放在工程中，栅格按相对路径读取。\r\n"
-        "图层 %2 个，独立栅格文件 %3 个。\r\n分享前请检查属性、图层内容和数据授权。\r\n")
-        .arg(filename).arg(copy.layers.size()).arg(images.size()).toUtf8();
+        "地图 %4 张，图层 %2 个，独立栅格文件 %3 个。\r\n分享前请检查属性、图层内容和数据授权。\r\n")
+        .arg(filename).arg(total).arg(images.size()).arg(copy.mapCount()).toUtf8();
     if(!readme.open(QIODevice::WriteOnly)||readme.write(note)!=note.size()||!readme.flush())
         problem("无法写入打开说明。");
     readme.close();

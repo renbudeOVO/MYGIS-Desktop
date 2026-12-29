@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/core/maps.cpp
   src/map/legend.cpp
   src/analysis/service.cpp
   src/analysis/network.cpp
@@ -94,6 +95,7 @@ add_library(mygis_ui STATIC
   src/ui/window_io.cpp
   src/ui/attributes.cpp
   src/ui/window.cpp
+  src/ui/window_maps.cpp
   src/ui/attributes.h
   src/ui/tool_dialog.cpp
   src/ui/catalog.cpp
@@ -151,6 +153,7 @@ if(MYGIS_TESTS)
   add_gis_test(format_tests)
   add_gis_test(table_tests)
   add_gis_test(portable_tests)
+  add_gis_test(maps_tests)
   add_gis_test(reference_tests)
   add_gis_test(route_tests)
   add_gis_test(integrity_tests)

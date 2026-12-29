@@ -153,7 +153,7 @@ QComboBox* ToolDialog::layerBox(bool raster,bool second) {
         auto kind=wkbFlatten(l.data.geometryType);
         bool point=kind==wkbPoint||kind==wkbMultiPoint;
         bool poly=kind==wkbPolygon||kind==wkbMultiPolygon;
-        int score=(l.id==project.active?6:0)+(l.visible?1:0);
+        int score=(l.id==project.active?6:0)+(l.shown()?1:0);
         if(pointSurface(id)) {
             if(!point){box->removeItem(box->count()-1);continue;}
             if(id=="idw")for(const auto& f:l.data.fields)
