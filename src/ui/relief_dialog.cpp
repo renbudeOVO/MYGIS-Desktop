@@ -2,6 +2,7 @@
 #include "ui/dialogs.h"
 #include "ui/compact_fields.h"
 #include "ui/jobs.h"
+#include "ui/task_data.h"
 #include "ui/widgets.h"
 #include "analysis/raster.h"
 #include "core/context.h"
@@ -17,7 +18,6 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
 #include <QTimer>
@@ -31,11 +31,6 @@ QString idOf(const Layer& l){return l.id.toString(QUuid::WithoutBraces);}
 const Layer* raster(const Project& scene,const QString& id){
     for(const auto& l:scene.layers)if(l.raster&&idOf(l)==id)return &l;
     return nullptr;
-}
-bool likelyDem(const Layer& l){
-    static const QRegularExpression pattern(R"(高程|海拔|地形|dem|srtm|elevat|dsm|dtm|\.hgt\b)",
-                                           QRegularExpression::CaseInsensitiveOption);
-    return pattern.match(l.name+" "+l.image.bandNames.join(' ')+" "+QFileInfo(l.image.path).fileName()).hasMatch();
 }
 QIcon rampIcon(const QString& id){
     const auto colors=colorTable(id);
@@ -144,7 +139,7 @@ class TerrainDialog final:public QDialog {
     TerrainView* view;
     QComboBox *source,*band,*unit,*ramp,*texture,*range,*quality;
     QDoubleSpinBox *yaw,*pitch,*vertical,*azimuth,*altitude,*interval,*blend;
-    QCheckBox *base,*lines,*night,*reverse;
+    QCheckBox *base,*lines,*night,*reverse,*verified;
     QPushButton *add,*apply,*save;
     QLabel *details,*hint;
     QFormLayout* material;
@@ -182,7 +177,7 @@ class TerrainDialog final:public QDialog {
         source=select("terrainSource");band=select("terrainBand");unit=select("terrainUnit");range=select("terrainExtent");
         int priority=-1,best=0;
         for(const auto& l:scene.layers)if(l.raster){
-            auto weight=(l.id==scene.active?3:0)+(l.image.bands==1?5:0)+(likelyDem(l)?12:0)
+            auto weight=(l.id==scene.active?3:0)+(l.image.bands==1?5:0)+(elevationHint(l)?12:heightCaution(l,1).isEmpty()?0:-10)
                         +(l.image.georeferenced&&!l.crs().isEmpty()?25:0);
             if(weight>priority){best=source->count();priority=weight;}
             source->addItem(l.name,idOf(l));
@@ -197,6 +192,8 @@ class TerrainDialog final:public QDialog {
         range->addItem("完整范围",false);range->addItem("当前地图视野",true);
         choose(range,j["crop"].toBool());f->addRow("范围",range);
         hint=text("","muted",true);hint->setMaximumWidth(260);col->addWidget(hint);
+        verified=new QCheckBox("已核实此波段记录的是高度");
+        verified->setObjectName("confirmHeight");verified->hide();col->addWidget(verified);
         f=section("观察角度");
         auto* order=row(nullptr,0,5);
         for(const auto& label:QStringList{"斜视","正北","俯看"}){
@@ -240,7 +237,7 @@ class TerrainDialog final:public QDialog {
         reverse=new QCheckBox("反转配色");reverse->setChecked(opt.reverse);
         auto* checks=row();checks->addWidget(base);checks->addWidget(night);checks->addWidget(reverse);f->addRow(checks);
         shift=opt.shift;zoom=opt.zoom;
-        refreshSources(opt.band,j["texture"].toString());
+        refreshSources(autoHeight?0:opt.band,j["texture"].toString());
         col->addStretch();
     }
     void refreshSources(int channel,const QString& choice){
@@ -253,7 +250,7 @@ class TerrainDialog final:public QDialog {
             auto label=l->image.bandNames.value(i);
             band->addItem(label.isEmpty()?QString("波段 %1").arg(i+1):QString("%1  ·  %2").arg(i+1).arg(label),i+1);
         }
-        choose(band,channel);
+        choose(band,channel>0&&channel<=l->image.bands?channel:std::max(1,elevationBand(*l)));
         texture->addItem("仅高程配色","");texture->addItem("其余可见图层","map");
         for(const auto& other:scene.layers)if(other.raster&&l->id!=other.id)
             texture->addItem(other.name,idOf(other));
@@ -274,15 +271,26 @@ class TerrainDialog final:public QDialog {
         blocked=false;request();
     }
     void allow(bool enabled){add->setEnabled(enabled);apply->setEnabled(enabled);save->setEnabled(enabled);}
+    bool needsHeight()const{return !verified->isHidden()&&!verified->isChecked();}
     void reload(){
         if(blocked)return;
         if(token)token->stop=true;
+        schedule.stop();settle.stop();allow(false);ready=-1;
         ++dataset;mesh={};lastError.clear();view->message({});
+        const auto* layer=raster(scene,source->currentData().toString());
+        const auto caution=layer?heightCaution(*layer,band->currentData().toInt()):QString{};
+        verified->setVisible(!caution.isEmpty());
+        if(needsHeight()){
+            details->setText("请先核对高程来源");
+            hint->setText(caution+" 请从上方选择 DEM，或核对文件说明后确认。");
+            view->message("地形需要每个像元的真实高度。\n\n请选择高程栅格和波段。\n要把照片铺在山上，请先选择 DEM，再在「贴图」中选影像。");
+            return;
+        }
         details->setText("正在读取高程…");hint->clear();
         request();
     }
     void request(bool fast=false){
-        if(blocked)return;
+        if(blocked||needsHeight())return;
         material->setRowVisible(blend,!texture->currentData().toString().isEmpty());
         interval->setEnabled(lines->isChecked());
         allow(false);
@@ -291,7 +299,7 @@ class TerrainDialog final:public QDialog {
         if(!schedule.isActive())schedule.start(fast?8:28);
     }
     void draw(){
-        if(running||blocked)return;
+        if(running||blocked||needsHeight())return;
         const auto sourceId=source->currentData().toString();
         const auto textureId=texture->currentData().toString();
         const bool crop=range->currentData().toBool();
@@ -340,7 +348,7 @@ class TerrainDialog final:public QDialog {
                 view->showFrame(outcome.frame,outcome.options);ready=outcome.revision;
                 const auto* l=raster(scene,source->currentData().toString());
                 QStringList warning;
-                if(l&&!likelyDem(*l))warning<<"请确认该波段存储的是高程值。";
+                if(l&&!elevationHint(*l)&&!verified->isChecked())warning<<"请确认该波段存储的是高程值。";
                 if(mesh.assumedMetres)warning<<"文件未标注高度单位，暂按米显示。";
                 const double variation=(mesh.high-mesh.low)/std::max(mesh.metricBounds.width(),mesh.metricBounds.height());
                 if(variation>2.||variation<.001)warning<<"起伏相对范围异常，请核对单位。";
@@ -420,11 +428,13 @@ public:
         connect(add,&QPushButton::clicked,this,[this]{acceptView(true);});
         connect(close,&QPushButton::clicked,this,&QDialog::reject);
         connect(reset,&QToolButton::clicked,this,[this]{resetView();});
+        connect(verified,&QCheckBox::toggled,this,[this]{reload();});
         connect(source,&QComboBox::currentIndexChanged,this,[this]{
-            blocked=true;refreshSources(1,{});unit->setCurrentIndex(0);autoHeight=true;
+            blocked=true;verified->setChecked(false);refreshSources(0,{});unit->setCurrentIndex(0);autoHeight=true;
             shift={};zoom=1;blocked=false;reload();
         });
         for(auto* box:{band,unit,range,texture})connect(box,&QComboBox::currentIndexChanged,this,[this,box]{
+            if(box==band){QSignalBlocker lock(verified);verified->setChecked(false);}
             if(box!=texture)autoHeight=true;
             if(box==range){shift={};zoom=1;}
             reload();

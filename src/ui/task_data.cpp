@@ -1,5 +1,6 @@
 #include "ui/task_data.h"
 #include "core/model.h"
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <algorithm>
 
@@ -21,6 +22,25 @@ bool contains(const QString& s,const QString& regex){
 QString metadata(const Layer& l) {
     return l.name+" "+l.image.bandNames.mid(0,64).join(" ");
 }
+bool derivedHeight(const QString& s){
+    static const QRegularExpression rx("坡度|坡向|阴影|晕渲|hill[ _-]?shade|slope|aspect|彩色地形|指数|ndvi|ndwi|savi|地表温度|温度图|土地利用|地表覆盖",
+                                       QRegularExpression::CaseInsensitiveOption);
+    return rx.match(s).hasMatch();
+}
+bool namesHeight(const QString& s){
+    // "demo.tif" and "modern" must not match DEM.
+    static const QRegularExpression rx("高程|海拔|地表高度|(?:^|[^a-z])(?:dem|dsm|dtm|srtm|hgt)(?:[^a-z]|$)|elevat|height|altitude",
+                                       QRegularExpression::CaseInsensitiveOption);
+    return rx.match(s).hasMatch();
+}
+QString heightSource(const Layer& l){
+    return l.name+" "+QFileInfo(l.image.path).fileName();
+}
+bool colorBand(const QString& s){
+    static const QRegularExpression rx("红光|绿光|蓝光|红外|透明通道|(?:^|[^a-z])(?:red|green|blue|alpha|nir|swir|rgb)(?:[^a-z]|$)",
+                                       QRegularExpression::CaseInsensitiveOption);
+    return rx.match(s).hasMatch();
+}
 }
 QString dataKind(const Layer& l){
     switch(kindOf(l)){
@@ -31,11 +51,33 @@ QString dataKind(const Layer& l){
     default:return "矢量图层";
     }
 }
+int elevationBand(const Layer& l){
+    if(!l.raster||l.image.bands<1||l.image.categorical)return 0;
+    const auto source=heightSource(l);
+    if(l.image.bands==1&&derivedHeight(source)&&l.rasterStyle.mode!="relief")return 0;
+    const int end=std::min(l.image.bands,int(l.image.bandNames.size()));
+    for(int i=0;i<end;++i){
+        const auto& name=l.image.bandNames.at(i);
+        if(namesHeight(name)&&!derivedHeight(name)&&!colorBand(name))return i+1;
+    }
+    if(l.image.bands!=1)return 0;
+    const auto band=l.image.bandNames.value(0);
+    if(derivedHeight(band)||colorBand(band))return 0;
+    return namesHeight(source)?1:0;
+}
+QString heightCaution(const Layer& l,int band){
+    if(l.image.categorical)return "分类编号通常不代表高度。";
+    const auto name=l.image.bandNames.value(band-1);
+    if(derivedHeight(name)||(l.image.bands==1&&derivedHeight(heightSource(l))&&l.rasterStyle.mode!="relief"))
+        return "当前数据可能是坡度、阴影或指数等派生值。";
+    if(colorBand(name))return "该波段看起来是颜色、红外或透明通道。";
+    if(band>0&&band==elevationBand(l))return {};
+    if(l.image.bands>1&&!namesHeight(name))return "多波段影像中未识别出所选波段的高程信息。";
+    if(l.image.type=="Byte")return "8 位图像常用来记录亮度或分类编号。";
+    return {};
+}
 bool elevationHint(const Layer& l){
-    if(!l.raster||l.image.bands<1||l.image.categorical)return false;
-    const auto meta=metadata(l);
-    if(contains(meta,"坡度|坡向|阴影|晕渲|hillshade|slope|aspect|彩色地形|指数|ndvi|ndwi"))return false;
-    return contains(meta,"高程|海拔|dem|dsm|dtm|srtm|elevat|height|altitude|hgt");
+    return elevationBand(l)>0;
 }
 bool infraredHint(const Layer& l){
     return l.raster&&l.image.bands>0&&!l.image.categorical&&
@@ -93,7 +135,7 @@ QVector<TaskInput> taskInputs(const MapState& map,const QString& task){
     } else if(task=="terrain"){
         best("elevation","高程","添加带真实高度的 DEM 栅格",[](const Layer& l){
             if(!l.raster||l.image.categorical||!l.image.georeferenced||l.crs().isEmpty())return -1;
-            return elevationHint(l)?16:l.image.bands==1&&l.image.type!="Byte"?0:-1;
+            return elevationHint(l)?16:heightCaution(l,1).isEmpty()&&l.image.bands==1?0:-1;
         });
         if(auto* l=rowLayer();l&&!elevationHint(*l))check("找到单波段栅格，请核实像元是高程。");
     } else if(task=="satellite"){

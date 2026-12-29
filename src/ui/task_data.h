@@ -13,6 +13,9 @@ struct TaskInput {
     bool caution=false;
 };
 QString dataKind(const Layer&);
+// One-based suggestion, or zero when the source has no identifiable height band.
+int elevationBand(const Layer&);
+QString heightCaution(const Layer&,int band);
 bool elevationHint(const Layer&);
 bool infraredHint(const Layer&);
 bool roadsHint(const Layer&);

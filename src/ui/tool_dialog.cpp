@@ -168,7 +168,10 @@ QComboBox* ToolDialog::layerBox(bool raster,bool second) {
             if(poly)score+=12;
             if (l.name.contains("地块"))score+=8;
         }
-        if (terrainOp(id)&&elevationHint(l))score+=10;
+        if (terrainOp(id)) {
+            if(elevationHint(l))score+=12;
+            else if(id!="contours"&&!heightCaution(l,1).isEmpty())score-=10;
+        }
         if ((id=="ndvi"||id=="ndwi"||id=="savi")&&infraredHint(l))score+=9;
         if (raster && bandPair(id) && a && second && l.id==a->currentData().toUuid())
             score+=l.image.bands>=2?10:-30;
@@ -536,6 +539,7 @@ void ToolDialog::updateInputs() {
                     (role.contains("绿光") && desc=="green") ||
                     (role.contains("短波") && desc.contains("swir"))) prefer=i+1;
             }
+            if(!second&&terrainOp(id))prefer=std::max(1,elevationBand(layer));
             choose(band,prefer);
         }
         if(check) {
@@ -569,6 +573,8 @@ void ToolDialog::updateInputs() {
                 const auto unit=l.image.units.value(bandA?bandA->currentData().toInt()-1:0);
                 message+=unit.isEmpty()?"   ·   原图未注明高度单位":"   ·   高度单位 "+unit;
                 if(id=="contours")message+="\n按定标后的数值提取等值线，使用原图单位。";
+                else if(auto caution=heightCaution(l,bandA?bandA->currentData().toInt():1);!caution.isEmpty())
+                    message+="\n"+caution+" 请核对真实高程波段。";
             } else if (l.image.scales.value(0,1)!=1 || l.image.offsets.value(0)!=0)
                 message+=QString("\n源首波段乘数 %1，偏移 %2。分析使用原始值，请核对定标参数。")
                     .arg(l.image.scales[0],0,'g',10).arg(l.image.offsets[0],0,'g',9);
