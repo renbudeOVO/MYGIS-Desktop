@@ -94,6 +94,27 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
     LayoutCache plateCache;auto flat=layoutSample(land,overview,1260,&plateCache);
     CHECK(plateCache.plate.image.width()>340&&plateCache.plate.camera.vertical==4);
     CHECK(flat.image==layoutSample(land,overview,1260,&plateCache).image);
+    auto compactKey=overview;compactKey.wideRamp=false;
+    CHECK(!readLayout(layoutJson(compactKey)).wideRamp);
+    CHECK(!readLayoutTemplate(makeLayoutTemplate(compactKey)).style.wideRamp);
+    const auto bar=std::find_if(flat.rows.cbegin(),flat.rows.cend(),[](const auto& row){return !row.entry.lowLabel.isEmpty();});
+    CHECK(bar!=flat.rows.cend()&&bar->entry.highLabel.endsWith(" m"));
+    const auto shortKey=layoutSample(land,compactKey,1260,&plateCache);
+    CHECK(shortKey.image!=flat.image);
+    auto renamed=overview;renamed.aliases[bar->key]="海拔设色范围";
+    auto alias=layoutSample(land,renamed,1260,&plateCache);
+    CHECK(alias.image!=shortKey.image&&alias.image!=flat.image);
+    renamed.wideRamp=false;
+    CHECK(layoutSample(land,renamed,1260,&plateCache).image==alias.image);
+    // Editing the last row of a two-column legend changes its right column
+    // only. Regressions in column origins used to stack both at the left edge.
+    auto two=overview;two.columns=2;two.positions["legend"]={40,672,760,112};
+    const auto wide=layoutSample(land,two,1200,&plateCache);
+    CHECK(wide.warnings.isEmpty());
+    two.aliases[bar->key]="高程范围";
+    const auto rightColumn=layoutSample(land,two,1200,&plateCache);
+    CHECK(rightColumn.image.copy(40,675,372,103)==wide.image.copy(40,675,372,103));
+    CHECK(rightColumn.image.copy(424,675,372,103)!=wide.image.copy(424,675,372,103));
     for(const auto& warning:flat.warnings)fprintf(stderr,"Terrain page: %s\n",qPrintable(warning));
     CHECK(flat.warnings.isEmpty());
     auto alternate=overview;alternate.insetMap=land.mapId;alternate.dpi=96;

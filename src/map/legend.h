@@ -8,6 +8,7 @@ struct LegendEntry {
     QVector<QColor> ramp;
     int classIndex=-3; // -2 for null, -1 for unclassified, -3 for a non-selectable entry
     int count=-1;
+    QString lowLabel,highLabel;
 };
 QVector<LegendEntry> layerLegend(const Layer& layer);
 } // namespace mygis

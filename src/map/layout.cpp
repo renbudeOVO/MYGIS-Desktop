@@ -382,8 +382,9 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
             const auto diff=need.at(i)-nominal;
             widths[i]+=diff*moved/(diff>0?missing:spare);
         }
-        for(int i=1;i<columns;++i)starts[i]=starts.at(i-1)+widths.at(i-1);
     }
+    // Fixed column counts and overflow rows need distinct origins too.
+    for(int i=1;i<columns;++i)starts[i]=starts.at(i-1)+widths.at(i-1);
     QHash<QUuid,const Layer*> lookup;
     for(const auto& layer:std::as_const(page.main.layers))lookup[layer.id]=&layer;
     for(int i=0;i<std::min(n,total);++i){
@@ -403,9 +404,30 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
             if(e.ramp.size()==3){
                 for(int k=0;k<3;++k)p.fillRect(QRectF(x+k*sample/3,y-h*.38,sample/3,h*.76),e.ramp.at(k));
             }else{
-                QLinearGradient gradient(x,y,x+sample*1.5,y);
+                // On wide pages make the colour scale itself easy to read.
+                // Keep the short swatch when the user supplied their own text.
+                double left=x,length=sample*1.5;
+                bool full=false;
+                if(o.wideRamp&&!e.lowLabel.isEmpty()&&!e.highLabel.isEmpty()&&o.aliases.value(row.key).trimmed().isEmpty()){
+                    const auto a=p.fontMetrics().horizontalAdvance(e.lowLabel);
+                    const auto b=p.fontMetrics().horizontalAdvance(e.highLabel);
+                    const double spare=width-24-a-b;
+                    if(spare>=sample*2.25){
+                        full=true;left=x+a+6;length=std::min(spare,sample*11.);
+                        p.setPen(page.ink);
+                        p.drawText(QRectF(x,y-spacing/2,a+3,spacing),Qt::AlignLeft|Qt::AlignVCenter,e.lowLabel);
+                        p.drawText(QRectF(left+length+6,y-spacing/2,b+3,spacing),Qt::AlignLeft|Qt::AlignVCenter,e.highLabel);
+                    }
+                }
+                QLinearGradient gradient(left,y,left+length,y);
                 for(int k=0;k<e.ramp.size();++k)gradient.setColorAt(k/double(e.ramp.size()-1),e.ramp[k]);
-                p.fillRect(QRectF(x,y-h*.38,sample*1.5,h*.76),gradient);dx=sample*1.5+6;
+                QRectF strip(left,y-h*.38,length,h*.76);
+                p.fillRect(strip,gradient);
+                if(full){
+                    p.setPen(QPen(tint(page.ink,.28),.65));p.setBrush(Qt::NoBrush);p.drawRect(strip);
+                    continue;
+                }
+                dx=length+6;
             }
         }else if(e.kind>=0&&layer){
             auto s=layer->symbol;

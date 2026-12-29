@@ -126,7 +126,7 @@ class Editor final:public QDialog{
     QPlainTextEdit *annotation,*bodyText;
     QButtonGroup* presets;
     QCheckBox *labels,*selected,*grayscale,*frame,*ratio,*count,*legendOn,*northOn,*scaleOn,*insetOn;
-    QCheckBox *enabled,*bold,*back,*locator,*link,*snap;
+    QCheckBox *enabled,*bold,*back,*locator,*link,*snap,*wideRamp;
     ColorChip *paperInk,*accent,*pageBackground,*fontInk,*legendPaper;
     QDoubleSpinBox *typeSize,*legendSize,*legendOpacity,*gap,*enlarge;
     QDoubleSpinBox *position[4]{};
@@ -536,6 +536,9 @@ class Editor final:public QDialog{
         legendOpacity=number("legendOpacity",0,100,5,0," %");
         auto* fill=row();fill->addWidget(legendPaper,3);fill->addWidget(legendOpacity,2);f->addRow("衬底",fill);
         f->addRow("行距",gap);
+        wideRamp=toggle("色带两端标数值",&Layout::wideRamp,"legendWideRamp");
+        wideRamp->setToolTip("连续色带按数据范围展开。改写过的条目或空间不足时保留短色带和文字。");
+        col->addWidget(wideRamp);
         auto property=[this]{
             change([&]{
                 opt.columns=columns->currentIndex();opt.legendSize=legendSize->value();
@@ -587,7 +590,7 @@ class Editor final:public QDialog{
                 if(item->checkState()!=Qt::Checked)opt.legendHidden<<id;
                 auto value=item->text().simplified().left(180);
                 auto source=item->data(Qt::UserRole+1).toString();
-                if(value.isEmpty()||value==source){
+                if(value.isEmpty()||value==source.simplified()){
                     opt.aliases.remove(id);
                     if(value.isEmpty()){QSignalBlocker lock(list);item->setText(source);}
                 }else opt.aliases[id]=value;
@@ -601,6 +604,9 @@ class Editor final:public QDialog{
         list->clear();
         auto clean=opt;clean.aliases.clear();
         auto entries=arrangeLegend(rows,clean,true);
+        wideRamp->setVisible(std::any_of(rows.cbegin(),rows.cend(),[](const auto& row){
+            return !row.entry.lowLabel.isEmpty();
+        }));
         for(const auto& row:entries){
             auto* item=new QListWidgetItem(keyIcon(row,scene),opt.aliases.value(row.key,row.entry.text),list);
             item->setFlags((item->flags()|Qt::ItemIsEditable|Qt::ItemIsUserCheckable|Qt::ItemIsDragEnabled)&~Qt::ItemIsDropEnabled);

@@ -24,6 +24,7 @@ struct Layout {
     QString paper="a4",format="pdf",preset="atlas";
     bool inset=false,whole=false,grayscale=false,neatline=true,counts=false,ratio=false;
     bool matchExtent=false,locator=true,fillFrame=false,insetTerrain=false;
+    bool wideRamp=true;
     int columns=0,grid=1,northStyle=0,scaleStyle=0;
     int entryCount=-1; // derived from the current map, never saved
     double legendSize=13,legendOpacity=.96,legendGap=1.52;

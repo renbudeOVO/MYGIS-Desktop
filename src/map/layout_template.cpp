@@ -14,7 +14,7 @@ namespace {
 const QStringList keys{
     "paper","portrait","preset","legend","scale","north","labels","coordinates","neatline",
     "theme","inset","locator","ratio","columns","grid","northStyle","scaleStyle","legendSize",
-    "legendOpacity","legendGap","accent","paperColor","ink","legendColor","counts"
+    "legendOpacity","legendGap","accent","paperColor","ink","legendColor","counts","wideRamp"
 };
 const QStringList common{"map","title","subtitle","note","byline","crs","scale","north","inset","legend"};
 QString slot(int index){return "text-"+QString::number(index+1);}

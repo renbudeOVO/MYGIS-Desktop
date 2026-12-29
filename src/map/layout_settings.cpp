@@ -191,7 +191,7 @@ QJsonObject layoutJson(const Layout& o){
         {"portrait",o.portrait},{"legend",o.legend},{"scale",o.scale},{"north",o.north},{"labels",o.labels},
         {"selected",o.selected},{"plain",o.plain},{"coordinates",o.coordinates},{"theme",o.theme},{"dpi",o.dpi},{"targetScale",o.targetScale},
         {"paper",o.paper},{"format",o.format},{"preset",o.preset},{"inset",o.inset},{"whole",o.whole},
-        {"grayscale",o.grayscale},{"neatline",o.neatline},{"counts",o.counts},{"ratio",o.ratio},
+        {"grayscale",o.grayscale},{"neatline",o.neatline},{"counts",o.counts},{"ratio",o.ratio},{"wideRamp",o.wideRamp},
         {"match",o.matchExtent},{"locator",o.locator},{"fillFrame",o.fillFrame},{"columns",o.columns},{"grid",o.grid},
         {"northStyle",o.northStyle},{"scaleStyle",o.scaleStyle},{"legendSize",o.legendSize},
         {"legendOpacity",o.legendOpacity},{"legendGap",o.legendGap},{"legendTitle",o.legendTitle},
@@ -211,6 +211,7 @@ Layout readLayout(const QJsonObject& j,const QString& defaultTitle){
     o.portrait=j["portrait"].toBool();o.legend=j["legend"].toBool(true);o.north=j["north"].toBool(true);
     o.scale=j["scale"].toBool(true);o.labels=j["labels"].toBool(true);o.selected=j["selected"].toBool();
     o.plain=j["plain"].toBool();o.coordinates=j["coordinates"].toBool();
+    o.wideRamp=j["wideRamp"].toBool(true);
     o.theme=std::clamp(j["theme"].toInt(),0,4);o.dpi=std::clamp(j["dpi"].toInt(300),72,600);
     o.labelEdits=loadLabelEdits(j["labelsByFeature"].toObject());
     o.targetScale=std::clamp(j["targetScale"].toInt(),0,1000000000);

@@ -10,8 +10,10 @@ QVector<LegendEntry> layerLegend(const Layer& l){
     if(l.raster){
         auto symbol=rasterLegend(l.image,l.rasterStyle);
         entries<<LegendEntry{{},l.name,-1};
-        if(!symbol.caption.isEmpty())
+        if(!symbol.caption.isEmpty()){
             entries<<LegendEntry{{},symbol.caption,symbol.ramp.isEmpty()?-2:3,symbol.ramp};
+            entries.last().lowLabel=symbol.lowLabel;entries.last().highLabel=symbol.highLabel;
+        }
         for(const auto& item:symbol.items)entries<<LegendEntry{item.second,item.first,0};
         return entries;
     }

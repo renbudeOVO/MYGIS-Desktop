@@ -68,6 +68,8 @@ struct RasterLegend {
     QString caption;
     QVector<QPair<QString,QColor>> items;
     QVector<QColor> ramp;
+    // Labels stay paired with the actual colour stops, even when reversed.
+    QString lowLabel,highLabel;
 };
 QVector<QPair<QString,QString>> rasterRamps();
 QVector<QRgb> colorTable(const QString& name,bool reverse=false);

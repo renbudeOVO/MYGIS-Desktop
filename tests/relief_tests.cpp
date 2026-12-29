@@ -1,6 +1,10 @@
 #include "raster_fixture.h"
 #include "core/demo.h"
 #include "map/relief.h"
+#include "map/layout.h"
+#include "map/layout_template.h"
+#include "core/project.h"
+#include "core/maps.h"
 #include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QImageReader>
@@ -84,9 +88,78 @@ void demo(const QString& path,const QString& out) {
     CHECK(!mesh.texture.isNull());
     if(!out.isEmpty())CHECK(renderRelief(mesh,o,{925,665}).image.save(out+"/map.png"));
 }
+// Exercise the actual hillshade, tagged contour labels, geodetic drape, paper
+// legend and saved terrain camera together. Only a caller-supplied output
+// directory receives the optional local lesson. No fixture is in the binary.
+void fieldMap(const QString& dir,const QString& out){
+    QTemporaryDir temp;CHECK(temp.isValid());
+    const bool keep=!out.isEmpty();
+    const QString folder=keep?out+"/富士山":temp.path();
+    CHECK(QDir().mkpath(folder));
+    const auto path=folder+"/fuji30.tif";
+    CHECK(QFile::copy(dir+"fuji30.tif",path));
+    for(const auto* file:{"License-COPDEM-30.pdf","source.txt"})
+        if(QFileInfo::exists(dir+file))CHECK(QFile::copy(dir+file,folder+"/"+file));
+
+    Project map;map.mapName="富士山 · 地表高程";
+    map.description="富士山高程练习。原始瓦片裁剪、重投影到米制网格。左图的标注取自等高线数值，立体图不作量测。";
+    map.background=QColor("#edf1ed");
+    Layer base;base.name="地表高程 · 30 m";base.raster=true;base.source=path;base.image=readRaster(path);
+    map.view=base.image.bounds;map.crs=base.crs();
+    auto& style=base.rasterStyle;
+    style.mode="relief";style.ramp="alpine";style.stretch="range";style.smooth=true;
+    style.exaggeration=1.25;style.gamma=1.18;style.sunAltitude=47;style.heightUnit="m";
+    Layer minor,major;minor.embedded=major.embedded=true;
+    minor.name="首曲线 · 等高距 100 m";minor.data=contours(base.image,1,100);
+    major.name="计曲线 · 每 500 m";major.data=minor.data;
+    auto isIndex=[](const Feature& f){return qRound(f.values.first().toDouble())%500==0;};
+    major.data.features.removeIf([&](const auto& f){return !isIndex(f);});
+    minor.data.features.removeIf(isIndex);
+    minor.symbol.color="#443a26";minor.symbol.outline=.62;minor.opacity=.36;
+    major.symbol.color="#493624";major.symbol.outline=1.15;major.symbol.labelField=0;
+    major.opacity=.88;
+    auto& text=major.symbol.lettering;text.anchor="along";text.size=11.5;text.decimals=0;
+    text.ink="#372d21";text.halo="#fcf6e3";text.haloWidth=1.35;
+    CHECK(major.data.features.size()>=6&&minor.data.features.size()>24);
+    map.layers={major,minor,base};map.active=base.id;
+    newGroup(map,"等高线与注记",{major.id,minor.id});newGroup(map,"高程与光照",{base.id});
+    ReliefOptions pose;pose.vertical=1.7;pose.elevation=28;pose.unit="m";pose.rotation=32;
+    map.relief=reliefJson(pose);map.relief["source"]=base.id.toString(QUuid::WithoutBraces);
+    Layout page;setPreset(page,"compare");page.insetTerrain=true;page.fillFrame=true;
+    page.title="富士山  ·  火山锥与山麓";page.subtitle="FUJI    /    地表高程与等高线     ·     Copernicus GLO-30";
+    page.legendTitle="地表高程与等高线";page.columns=2;page.legendSize=14;
+    page.byline="富士山地区    /    日本        平面主图比例尺仅用于左图，等高线标注单位为米。";
+    page.annotation="山顶周边的等高线密集，山麓逐渐变缓。右图放大了垂直方向的起伏。";
+    page.ratio=true;page.northStyle=1;page.scaleStyle=1;
+    page.insetTitle="富士山立体视角";page.accent="#206052";page.legendColor="#edf2ee";
+    page.notes.append(LayoutNote{"text-provenance",
+        "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved."});
+    page.positions["text-provenance"]={40,819,1120,22};
+    page.fonts["text-provenance"].size=9;
+    page.fonts["text-provenance"].color=QColor("#455653");
+    map.printLayout=layoutJson(page);
+    const auto example=folder+"/富士山地形.mygis";
+    saveProject(map,example);
+    auto reopened=readProject(example);
+    CHECK(reopened.groups.size()==2&&reopened.layers.size()==3&&reopened.sourceWarnings.isEmpty());
+    auto layout=readLayout(reopened.printLayout);
+    LayoutCache cache;auto result=layoutSample(reopened,layout,1380,&cache);
+    CHECK(!result.image.isNull()&&cache.plate.high>3620&&cache.plate.high<3800);
+    for(const auto& warn:result.warnings)fprintf(stderr,"Field map: %s\n",qPrintable(warn));
+    printf("field map %lld contours, %lld index lines, %lld placed labels\n",
+        (long long)minor.data.features.size(),(long long)major.data.features.size(),(long long)result.spots.size());
+    if(keep){
+        CHECK(result.image.save(folder+"/富士山地形.png"));
+        auto files=writeLayout(reopened,layout,folder+"/富士山地形.pdf");
+        CHECK(files.size()==1&&QFileInfo(files.first()).size()>100000);
+        saveLayoutTemplate(layout,folder+"/地形对照.mylayout");
+    }
+    CHECK(result.warnings.isEmpty()&&!result.spots.isEmpty());
+}
 void fuji(const QString& out) {
     const auto dir=qEnvironmentVariable("MYGIS_PUBLIC_FIXTURES")+"/DEM/";
     if(!QFileInfo::exists(dir+"fujiWgs.tif"))return;
+    fieldMap(dir,out);
     for(auto tag:QStringList{"fuji30","fujiWgs"}) {
         auto dem=readRaster(dir+tag+".tif");
         auto mesh=readRelief(dem,1,"auto",610);

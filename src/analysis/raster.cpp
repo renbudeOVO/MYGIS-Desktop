@@ -415,14 +415,20 @@ RasterLegend rasterLegend(const RasterInfo& info,const RasterStyle& style) {
     bool eq=style.mode=="equalize";
     auto stretch=displayStretch(info.path,channel,eq,style);
     auto fmt=[](double x){return QString::number(x,'g',5);};
-    key.caption=fmt(stretch.low)+"  –  "+fmt(stretch.high);
     const auto unit=info.units.value(style.red-1);
+    key.lowLabel=fmt(stretch.low);key.highLabel=fmt(stretch.high);
     if(style.mode=="relief"){
-        auto factor=heightToMetres(unit,style.heightUnit);
+        const double factor=heightToMetres(unit,style.heightUnit);
         auto height=[&](double v){return fmt((v*channel.GetScale()+channel.GetOffset())*factor);};
-        key.caption="设色 "+height(stretch.low)+"  –  "+height(stretch.high)+" m";
-    }else if(!unit.isEmpty()&&info.scales.value(style.red-1,1)==1&&info.offsets.value(style.red-1)==0)
-        key.caption+=" "+(unit=="degree"?QString("°"):unit);
+        key.lowLabel=height(stretch.low);key.highLabel=height(stretch.high)+" m";
+        key.caption="设色 ";
+    }else if(!unit.isEmpty()&&info.scales.value(style.red-1,1)==1&&info.offsets.value(style.red-1)==0){
+        key.highLabel+=unit=="degree"?QString("°"):" "+unit;
+    }
+    key.caption+=key.lowLabel+"  –  "+key.highLabel;
+    // The concise endpoint labels cannot convey an equalized stretch or a
+    // zero-value mask. Keep the complete description in those cases.
+    if(eq||style.hideZero){key.lowLabel.clear();key.highLabel.clear();}
     if(eq)key.caption+="  均衡";
     if(style.hideZero)key.caption+="  零值透明";
     const auto ramp=colorTable(style.ramp,style.reversed);
