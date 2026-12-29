@@ -45,6 +45,7 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
     LayoutCache plateCache;auto flat=layoutSample(land,overview,1260,&plateCache);
     CHECK(plateCache.plate.image.width()>340&&plateCache.plate.camera.vertical==4);
     CHECK(flat.image==layoutSample(land,overview,1260,&plateCache).image);
+    for(const auto& warning:flat.warnings)fprintf(stderr,"Terrain page: %s\n",qPrintable(warning));
     CHECK(flat.warnings.isEmpty());
     auto alternate=overview;alternate.insetMap=land.mapId;alternate.dpi=96;
     auto paired=layoutSample(p,alternate,1250);CHECK(!paired.image.isNull());

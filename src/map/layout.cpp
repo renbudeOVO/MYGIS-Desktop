@@ -295,6 +295,31 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
     columns=std::min(columns,n);
     if(o.columns>maxColumns)page.warning("图例框宽度不足，已减少列数。");
     auto fontSize=o.legendSize;
+    auto caption=[&](const LegendEntry& entry){
+        QString name=entry.text;
+        if(entry.count>=0&&o.counts)name+="  ("+QLocale(QLocale::Chinese).toString(entry.count)+")";
+        return name;
+    };
+    auto keyWidth=[](const LegendEntry& e,double size){
+        if(e.kind<0)return 0.;
+        return e.kind==3&&e.ramp.size()>1&&e.ramp.size()!=3?size*1.85*1.5+6:size*1.85+7;
+    };
+    // An elevation range or a long class name can be wider than a typical
+    // legend entry. Use the actual font and symbols before eliding anything.
+    if(!o.columns&&columns>1){
+        const int rowsAtSize=std::max(1,int(maxH/(fontSize*o.legendGap)));
+        const int least=(n+rowsAtSize-1)/rowsAtSize;
+        if(least<columns){
+            QFontMetrics normal(fontAt(fontSize),p.device()),bold(fontAt(fontSize,true),p.device());
+            double widest=1;
+            for(const auto& row:std::as_const(page.entries)){
+                const auto& e=row.entry;
+                const auto& metrics=e.kind==-1?bold:normal;
+                widest=std::max(widest,metrics.horizontalAdvance(caption(e))+keyWidth(e,fontSize)+11.);
+            }
+            columns=std::clamp(int((rect.width()-margin*2+9)/widest),least,columns);
+        }
+    }
     const int required=(n+columns-1)/columns;
     // Fit the full list down to a readable minimum. Tell the user before
     // export if the requested size cannot display the complete legend.
@@ -304,7 +329,7 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
     const double step=fontSize*o.legendGap;
     const int capacity=std::max(1,int(maxH/step));
     int rows=std::min(capacity,required);
-    const double width=(rect.width()-margin*2+9)/columns;
+    const double nominal=(rect.width()-margin*2+9)/columns;
     const int total=rows*columns;
     const bool over=n>total;
     if(over)page.warning(QString("图例放不下 %1 项。请拉高图例、增加列数或隐藏不需要的条目。").arg(n-total+1));
@@ -335,12 +360,36 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
         }
     }
     const double spacing=std::min(step*1.16,maxH/rows);
+    // After grouping, give wide values the blank space left by short columns.
+    // Preserve manual column widths and a minimum gap between symbols.
+    QVector<double> widths(columns,nominal),starts(columns,margin);
+    if(!o.columns&&columns>1&&!over){
+        QVector<double> need(columns, std::min(nominal,95.));
+        QFontMetrics normal(fontAt(fontSize),p.device()),bold(fontAt(fontSize,true),p.device());
+        for(int i=0;i<n;++i){
+            const int index=cells.value(i,i)/rows;
+            const auto& e=page.entries.at(i).entry;
+            const auto& metrics=e.kind==-1?bold:normal;
+            need[index]=std::max(need.at(index),metrics.horizontalAdvance(caption(e))+keyWidth(e,fontSize)+11.);
+        }
+        double spare=0,missing=0;
+        for(double desired:need){
+            if(desired<nominal)spare+=nominal-desired;
+            else missing+=desired-nominal;
+        }
+        const auto moved=std::min(spare,missing);
+        if(moved>0)for(int i=0;i<columns;++i){
+            const auto diff=need.at(i)-nominal;
+            widths[i]+=diff*moved/(diff>0?missing:spare);
+        }
+        for(int i=1;i<columns;++i)starts[i]=starts.at(i-1)+widths.at(i-1);
+    }
     QHash<QUuid,const Layer*> lookup;
     for(const auto& layer:std::as_const(page.main.layers))lookup[layer.id]=&layer;
     for(int i=0;i<std::min(n,total);++i){
         const auto& row=page.entries.at(i);const auto& e=row.entry;
         const int cell=cells.value(i,i);
-        const double x=margin+(cell/rows)*width,y=top+(cell%rows+.5)*spacing;
+        const double x=starts.at(cell/rows),width=widths.at(cell/rows),y=top+(cell%rows+.5)*spacing;
         const double sample=fontSize*1.85,h=fontSize*1.06;
         double dx=e.kind<0?0:sample+7;
         auto* layer=lookup.value(row.layer);
@@ -370,8 +419,7 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
             p.save();p.setOpacity(layer->opacity);
             paintKey(p,QRectF(x,y-h/2,sample,h),e.kind,s,e.color);p.restore();
         }
-        QString name=e.text;
-        if(e.count>=0&&o.counts)name+="  ("+QLocale(QLocale::Chinese).toString(e.count)+")";
+        const auto name=caption(e);
         p.setPen(e.kind==-1?page.accent:page.ink);
         double span=std::max(10.,width-dx-9);
         auto label=p.fontMetrics().elidedText(name,Qt::ElideRight,int(span));
