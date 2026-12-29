@@ -664,6 +664,36 @@ void inset(QPainter& p,Page& page,const Layout& o){
     p.drawText(QRectF(area.left()+6,area.bottom()-25,area.width()-12,24),Qt::AlignCenter,name);
     p.restore();
 }
+void focusArea(QPainter& pen,const Page& page,const Geometry& area){
+    if(!present(area))return;
+    const auto& box=page.map;const auto& view=page.drawn.view;
+    if(!view.isValid())return;
+    const double sx=box.width()/view.width(),sy=box.height()/view.height();
+    QPainterPath outline;outline.setFillRule(Qt::OddEvenFill);
+    auto ring=[&](const OGRLinearRing* line){
+        if(!line||line->getNumPoints()<4)return;
+        for(int i=0;i<line->getNumPoints();++i){
+            if(!(i%8192)&&stopped())throw Cancelled{};
+            const QPointF q(box.left()+(line->getX(i)-view.left())*sx,box.bottom()-(line->getY(i)-view.top())*sy);
+            if(i==0)outline.moveTo(q);else outline.lineTo(q);
+        }
+        outline.closeSubpath();
+    };
+    auto polygon=[&](const OGRPolygon* part){
+        ring(part->getExteriorRing());
+        for(int i=0;i<part->getNumInteriorRings();++i)ring(part->getInteriorRing(i));
+    };
+    auto kind=wkbFlatten(area->getGeometryType());
+    if(kind==wkbPolygon)polygon(area->toPolygon());
+    else if(kind==wkbMultiPolygon)for(auto part:*area->toMultiPolygon())polygon(part);
+    if(outline.isEmpty())return;
+    pen.save();pen.setClipRect(box,Qt::IntersectClip);
+    QPainterPath outside;outside.addRect(box);outside.addPath(outline);outside.setFillRule(Qt::OddEvenFill);
+    pen.fillPath(outside,tint(page.paper,.62));
+    pen.strokePath(outline,QPen(tint(page.paper,.95),3.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+    pen.strokePath(outline,QPen(page.accent,1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+    pen.restore();
+}
 void paintPage(QPainter& pen,Page& page,const Layout& o,QSize pixels){
     if(o.plain){pen.drawImage(QRect(QPoint(),pixels),page.drawn.image);return;}
     pen.save();
@@ -672,6 +702,7 @@ void paintPage(QPainter& pen,Page& page,const Layout& o,QSize pixels){
     pen.setRenderHint(QPainter::TextAntialiasing,true);
     pen.fillRect(QRectF(QPointF{},page.units),page.paper);
     drawFrameInto(pen,page,o,false);
+    focusArea(pen,page,o.highlight);
     if(o.neatline){
         pen.setPen(QPen(tint(page.ink,.56),.95));pen.setBrush(Qt::NoBrush);pen.drawRect(page.map);
     }
@@ -781,7 +812,7 @@ QImage layoutPreview(const Project& scene,const Layout& o,int edge){
     return layoutSample(scene,o,edge).image;
 }
 QStringList writeMapBook(const Project& project,const QVector<BookPage>& pages,const QString& target){
-    if(pages.isEmpty()||pages.size()>MaxMaps)problem("请选取 1 到 32 页地图。");
+    if(pages.isEmpty()||pages.size()>MaxBookPages)problem(QString("请选取 1 到 %1 页地图。").arg(MaxBookPages));
     if(QFileInfo(target).suffix().compare("pdf",Qt::CaseInsensitive)!=0)problem("合订地图的文件扩展名应为 .pdf。");
     const auto& first=pages.first().layout;
     if(first.dpi<72||first.dpi>600)problem("输出分辨率需在 72 与 600 dpi 之间。");
@@ -799,7 +830,8 @@ QStringList writeMapBook(const Project& project,const QVector<BookPage>& pages,c
             if(o.plain||o.dpi!=first.dpi||o.grayscale!=first.grayscale)
                 problem("PDF 各页需要使用同一分辨率与色彩模式，请检查合订设置。");
             Project scene=project;switchMap(scene,plan.mapIndex);
-            progress(double(i)/pages.size(),QString("排版第 %1 / %2 页  ·  %3").arg(i+1).arg(pages.size()).arg(scene.mapName));
+            progress(double(i)/pages.size(),QString("排版第 %1 / %2 页  ·  %3").arg(i+1).arg(pages.size())
+                     .arg(plan.caption.isEmpty()?scene.mapName:plan.caption));
             auto px=outputPixels(o);
             auto page=prepare(scene,o,std::max(px.width(),px.height()),nullptr,true);
             auto mm=sheetMM(o);

@@ -109,6 +109,9 @@ QListWidget#bookPages {border:1px solid #dbe6e7;background:#fafcfc;border-radius
 QListWidget#bookPages::item {padding:4px;border-radius:5px;}
 QListWidget#bookPages::item:selected {background:#dff1ec;color:#125d54;}
 QListWidget#bookPages::item:!selected:hover {background:#eff5f5;}
+QListView#areaPages {border:1px solid #dbe6e7;background:#fcfdfd;alternate-background-color:#f2f7f7;border-radius:6px;outline:none;}
+QListView#areaPages::item {padding:3px 6px;}
+QListView#areaPages::item:selected {background:#dff1ec;color:#125d54;}
 QListWidget#legendList {background:#f6f9fa;border:1px solid #e0ecee;border-radius:6px;outline:none;}
 QDialog#layerKey QPushButton {font-size:12px;padding:6px 7px;}
 QPushButton#keySelect {background:#087e70;border:1px solid #087e70;color:white;}

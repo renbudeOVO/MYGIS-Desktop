@@ -8,6 +8,7 @@
 #include "ui/book_dialog.h"
 #include "ui/map_preview.h"
 #include "map/symbols.h"
+#include "map/series.h"
 #include "core/maps.h"
 #include <QCheckBox>
 #include <QButtonGroup>
@@ -139,7 +140,7 @@ class Editor final:public QDialog{
     int revision=0;
     bool syncing=true,working=false;
     QSpinBox* targetScale;
-    QPushButton* book;
+    QPushButton *book,*areas;
     QStringList lastWarnings;
     QString lastError;
     QRectF displayed;
@@ -173,6 +174,7 @@ class Editor final:public QDialog{
         exportButton->setEnabled(!busy()&&lastError.isEmpty()&&(!opt.plain||!scene.crs.isEmpty()));
         save->setEnabled(!busy()&&lastError.isEmpty());
         book->setEnabled(!busy()&&lastError.isEmpty()&&!opt.plain);
+        areas->setEnabled(!busy()&&lastError.isEmpty()&&!opt.plain);
     }
     void request(){
         ++revision;
@@ -847,7 +849,17 @@ public:
                 if(!path.isEmpty()){exported=path;accept();}
             });
         });
-        actions->addWidget(cancel);actions->addWidget(save);actions->addWidget(book);actions->addWidget(exportButton);
+        areas=button("按区出图","maps");areas->setObjectName("layoutAreas");
+        areas->setToolTip("选择区县或地块等面图层，为每个区域生成一页 PDF");
+        areas->setVisible(std::any_of(scene.layers.cbegin(),scene.layers.cend(),isAreaIndex));
+        connect(areas,&QPushButton::clicked,this,[this]{
+            guard(this,[this]{
+                const auto path=exportAreas(this,scene,opt);
+                if(!path.isEmpty()){exported=path;accept();}
+            });
+        });
+        actions->addWidget(cancel);actions->addWidget(save);actions->addWidget(areas);
+        actions->addWidget(book);actions->addWidget(exportButton);
         for(auto* b:findChildren<QPushButton*>())b->setAutoDefault(false);
         connect(cancel,&QPushButton::clicked,this,&QDialog::reject);
         connect(save,&QPushButton::clicked,this,&QDialog::accept);

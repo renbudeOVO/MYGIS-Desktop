@@ -54,6 +54,7 @@ add_library(mygis_core STATIC
   src/map/layout.cpp
   src/map/layout_settings.cpp
   src/map/layout_template.cpp
+  src/map/series.cpp
   src/analysis/batch.cpp
   src/analysis/classify.cpp
   src/core/edit.cpp
@@ -97,6 +98,7 @@ add_library(mygis_ui STATIC
   src/ui/template_dialog.cpp
   src/ui/label_dialog.cpp
   src/ui/book_dialog.cpp
+  src/ui/area_dialog.cpp
   src/ui/layout_canvas.cpp
   src/ui/relief_dialog.cpp
   src/ui/batch.cpp
@@ -185,6 +187,7 @@ if(MYGIS_TESTS)
   target_link_libraries(studio_tests PRIVATE mygis_ui)
   set_tests_properties(studio_tests PROPERTIES TIMEOUT 120)
   add_gis_test(layout_tests)
+  add_gis_test(series_tests)
   add_gis_test(classify_tests)
   add_gis_test(edit_tests)
   add_gis_test(render_tests)

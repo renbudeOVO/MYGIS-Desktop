@@ -85,7 +85,10 @@ void inside(std::function<void(QDialog*)> action,int delay=110){
         try{
             if(auto* m=qobject_cast<QMessageBox*>(dialog))throw std::runtime_error(m->text().toStdString());
             action(dialog);
-        }catch(const std::exception& e){problemSeen=QString::fromUtf8(e.what());dialog->reject();}
+        }catch(const std::exception& e){
+            if(!problemSeen.isEmpty())problemSeen+="\n";
+            problemSeen+=dialog->objectName()+" "+QString::fromUtf8(e.what());dialog->reject();
+        }
     });
 }
 void checkGuide(QDialog* d,const QString& title,const QString& capture={}){
@@ -119,6 +122,7 @@ void verifyTools(){
     for(const auto& path:taskPaths())for(const auto& step:path.steps)
         CHECK(ids.contains(step.id)&&!step.instruction.isEmpty());
     const QList<QPair<QString,QString>> requests={
+        {"我想按区县出图","@layout"},{"每个面一页","@layout"},{"复用版式","@layout"},
         {"我想知道哪些地块离车站远","farther"},{"每个村离最近的医院多远","nearest"},
         {"想在图上改一个地名","@layout"},{"怎么做一个带引线的标注","@layout"},{"地形立体插图","@layout"},
         {"把三张地图合订成一份 PDF","@layout"},{"打印成SVG","@layout"},{"局部放大图","@layout"},
@@ -329,6 +333,45 @@ void adjustLabelTest(QDialog* d,LayoutCanvas* canvas){
     CHECK(!manage->isVisible()&&index()>=0&&canvas->labels().at(index()).text!="换乘中心");
     QTest::keyClick(canvas,Qt::Key_Escape);CHECK(!adjust->isChecked());
 }
+void seriesTest(QDialog* editor){
+    inside([](QDialog* d){
+        CHECK(d->objectName()=="seriesWizard");checkGuide(d,"按区出图");
+        auto* source=child<QComboBox>(d,"seriesLayer");
+        auto* list=child<QListView>(d,"areaPages");
+        auto* name=child<QLineEdit>(d,"seriesTitle");
+        auto* next=named(d,"逐页预览");
+        source->setCurrentIndex(source->findText("城市地块",Qt::MatchStartsWith));
+        CHECK(list->model()->rowCount()>120&&!next->isEnabled());
+        source->setCurrentIndex(source->findText("滨水绿地",Qt::MatchStartsWith));
+        CHECK(list->model()->rowCount()==4&&next->isEnabled());
+        name->setText("相同标题");CHECK(!next->isEnabled());
+        name->setText("{名称}  ·  沿江公园与交通");CHECK(next->isEnabled());
+        auto* filter=child<QLineEdit>(d,"seriesFilter");
+        filter->setText("镜湖");QTest::qWait(160);
+        CHECK(list->model()->rowCount()==1);
+        named(d,"只选匹配项")->click();filter->clear();QTest::qWait(160);
+        CHECK(list->model()->rowCount()==4);
+        CHECK(list->model()->index(0,0).data(Qt::CheckStateRole)==Qt::Unchecked);
+        CHECK(list->model()->index(1,0).data(Qt::CheckStateRole)==Qt::Checked);
+        named(d,"清空")->click();CHECK(!next->isEnabled());
+        named(d,"只选匹配项")->click();CHECK(next->isEnabled());
+        shot(d,"areas");
+        inside([](QDialog* book){
+            CHECK(book->objectName()=="mapBook");
+            auto* pages=child<QListWidget>(book,"bookPages");CHECK(pages->count()==4);
+            auto* output=child<QPushButton>(book,"bookExport");
+            CHECK(QTest::qWaitFor([&]{return output->isEnabled();},14000));
+            pages->setCurrentRow(1);CHECK(pages->item(1)->text().contains("镜湖"));
+            shot(book,"area-book");
+            named(book,"上移")->click();CHECK(pages->item(0)->text().contains("镜湖"));
+            pages->item(1)->setCheckState(Qt::Unchecked);CHECK(output->isEnabled());
+            named(book,"返回选区")->click();
+        },340);
+        next->click();CHECK(problemSeen.isEmpty());
+        CHECK(name->text()=="{名称}  ·  沿江公园与交通");d->reject();
+    });
+    child<QPushButton>(editor,"layoutAreas")->click();CHECK(problemSeen.isEmpty());
+}
 void layoutTest(QWidget* host,Project scene,const QString& file){
     inside([](QDialog* d){
         CHECK(d->objectName()=="layoutEditor");
@@ -360,6 +403,7 @@ void layoutTest(QWidget* host,Project scene,const QString& file){
         child<QToolButton>(d,"layoutUndo")->click();waitLayout(d);
         CHECK(!child<QCheckBox>(d,"layoutHasInset")->isChecked());
         adjustLabelTest(d,canvas);
+        seriesTest(d);
         auto* scale=child<QSpinBox>(d,"pageScale");
         scale->setValue(25000);waitLayout(d);
         CHECK(!child<QCheckBox>(d,"fillMapFrame")->isEnabled());

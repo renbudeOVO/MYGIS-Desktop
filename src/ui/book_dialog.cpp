@@ -5,6 +5,7 @@
 #include "core/maps.h"
 #include "core/context.h"
 #include <QCheckBox>
+#include <QBuffer>
 #include <QDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -20,7 +21,11 @@ namespace mygis {
 namespace {
 struct Sheet {
     Layout opt;
+    int mapIndex=0;
+    QString name;
     QImage image;
+    QByteArray compressed;
+    double denominator=0;
     QString notes,error;
     bool checked=false;
 };
@@ -43,6 +48,9 @@ public:
 };
 class Book final:public QDialog {
     const Project scene;
+    const bool areaBook;
+    int decoded=-1;
+    QImage activeProof;
     QVector<Sheet> sheets;
     QListWidget* list;
     QCheckBox* gray;
@@ -54,14 +62,21 @@ class Book final:public QDialog {
     TaskPtr task=std::make_shared<Task>();
     QFutureWatcher<Sheet> render;
     bool updating=false;
-    QVector<BookPage> pages() const {
-        QVector<BookPage> result;
+    QVector<int> checkedRows() const {
+        QVector<int> result;
         for(int i=0;i<list->count();++i){
             auto* item=list->item(i);
             if(item->checkState()!=Qt::Checked)continue;
-            auto n=item->data(Qt::UserRole).toInt();
-            auto layout=sheets.at(n).opt;layout.dpi=dpi->currentData().toInt();layout.grayscale=gray->isChecked();
-            result<<BookPage{n,layout};
+            result<<item->data(Qt::UserRole).toInt();
+        }
+        return result;
+    }
+    QVector<BookPage> pages() const {
+        QVector<BookPage> result;
+        for(int n:checkedRows()){
+            const auto& sheet=sheets.at(n);
+            auto layout=sheet.opt;layout.dpi=dpi->currentData().toInt();layout.grayscale=gray->isChecked();
+            result<<BookPage{sheet.mapIndex,std::move(layout),sheet.name};
         }
         return result;
     }
@@ -69,14 +84,20 @@ class Book final:public QDialog {
         if(updating||!list->currentItem())return;
         const int n=list->currentItem()->data(Qt::UserRole).toInt();
         const auto& current=sheets.at(n);
-        proof->image=gray->isChecked()?current.image.convertToFormat(QImage::Format_Grayscale8):current.image;
+        if(decoded!=n||activeProof.isNull()){
+            activeProof=current.compressed.isEmpty()?current.image:QImage::fromData(current.compressed,"PNG");
+            decoded=n;
+        }
+        proof->image=gray->isChecked()?activeProof.convertToFormat(QImage::Format_Grayscale8):activeProof;
         proof->note=current.checked?current.error:"正在生成预览…";proof->update();
         auto mm=sheetMM(current.opt);
-        paperInfo->setText(QString("%1  ·  %2 × %3 mm").arg(mapAt(scene,n).mapName)
-                           .arg(mm.width(),0,'g',5).arg(mm.height(),0,'g',5));
-        auto selected=pages();int issues=0,missing=0,waiting=0;
-        for(const auto& item:selected){
-            const auto& page=sheets.at(item.mapIndex);
+        auto description=QString("%1  ·  %2 × %3 mm").arg(current.name)
+                           .arg(mm.width(),0,'g',5).arg(mm.height(),0,'g',5);
+        if(current.denominator>=1.)description+="    ·    约 1 ∶ "+QLocale(QLocale::Chinese).toString(qRound64(current.denominator));
+        paperInfo->setText(description);paperInfo->setToolTip(description);
+        auto selected=checkedRows();int issues=0,missing=0,waiting=0;
+        for(int k:selected){
+            const auto& page=sheets.at(k);
             if(!page.checked)++waiting;
             else if(!page.error.isEmpty())++missing;
             else if(!page.notes.isEmpty())++issues;
@@ -86,19 +107,27 @@ class Book final:public QDialog {
         else if(waiting)footer+=QString("   ·   正在检查 %1 页…").arg(waiting);
         else if(issues)footer+=QString("   ·   %1 页有排版提示").arg(issues);
         status->setText(footer);publish->setEnabled(!missing&&!waiting&&!selected.isEmpty());
-        message->setText(current.notes.isEmpty()?"每张地图沿用自己的纸张与版式。当前地图使用本次编辑，其他页使用已保存的布局。":current.notes);
+        auto help=areaBook?"按区域决定每页范围，分类与图例沿用整张地图。返回可修改分区和比例。":
+            "每张地图沿用自己的纸张与版式。当前地图使用本次编辑，其他页使用已保存的布局。";
+        message->setText(current.notes.isEmpty()?help:current.notes);
         message->setToolTip(message->text());
     }
     void start(){
         while(next<sheets.size()&&sheets.at(next).checked)++next;
         if(next==sheets.size()){refresh();return;}
-        render.setFuture(QtConcurrent::run([project=scene,n=next,stop=task,page=sheets.at(next)]() mutable {
+        render.setFuture(QtConcurrent::run([project=scene,large=sheets.size()>24,stop=task,page=sheets.at(next)]() mutable {
             TaskScope scope(stop.get());
             try{
-                switchMap(project,n);
-                auto result=layoutSample(project,page.opt,1020);
+                switchMap(project,page.mapIndex);
+                auto result=layoutSample(project,page.opt,large?880:1020);
+                page.denominator=result.denominator;
                 page.image=std::move(result.image);
                 page.notes=result.warnings.join("  ");
+                if(large){
+                    QBuffer output(&page.compressed);
+                    if(!output.open(QIODevice::WriteOnly)||!page.image.save(&output,"PNG"))
+                        page.compressed.clear();
+                }
             }catch(const std::exception& e){page.error=QString::fromUtf8(e.what());}
             page.checked=true;return page;
         }));
@@ -106,6 +135,7 @@ class Book final:public QDialog {
     void finish(){
         auto result=render.result();
         sheets[next]=result;
+        if(!result.compressed.isEmpty())sheets[next].image={};
         updating=true;
         for(int i=0;i<list->count();++i){
             auto* it=list->item(i);if(it->data(Qt::UserRole).toInt()!=next)continue;
@@ -131,13 +161,13 @@ class Book final:public QDialog {
         if(!publish->isEnabled())return;
         const auto plan=pages();if(plan.isEmpty())return;
         QStringList warnings;
-        for(const auto& o:plan){
-            const auto& entry=sheets.at(o.mapIndex);
-            if(!entry.notes.isEmpty())warnings<<mapAt(scene,o.mapIndex).mapName+" · "+entry.notes;
+        for(int index:checkedRows()){
+            const auto& entry=sheets.at(index);
+            if(!entry.notes.isEmpty())warnings<<entry.name+" · "+entry.notes;
         }
         if(!warnings.isEmpty()&&!confirm(this,"检查地图集",warnings.mid(0,5).join("\n")+
             QString("\n共 %1 页提示，仍按当前版式合订吗？").arg(warnings.size()),"导出"))return;
-        const auto target=newFile(this,"合订地图集",suggestFile("地图集","pdf",QSettings().value("results").toString()),
+        const auto target=newFile(this,"合订地图集",suggestFile(areaBook?"分区地图集":"地图集","pdf",QSettings().value("results").toString()),
                                    "PDF (*.pdf)");
         if(target.isEmpty())return;
         if(!tryTask(this,"合订 PDF 地图集",[&]{writeMapBook(scene,plan,target);}))return;
@@ -146,13 +176,14 @@ class Book final:public QDialog {
     }
 public:
     QString exported;
-    Book(QWidget* host,const Project& p,const Layout& current):QDialog(host),scene(p){
-        setWindowTitle("合订 PDF 地图集");setObjectName("mapBook");
+    Book(QWidget* host,const Project& p,const Layout& current,const QVector<BookPage>& plans={}):
+        QDialog(host),scene(p),areaBook(!plans.isEmpty()){
+        setWindowTitle(areaBook?"按区出图 · 逐页预览":"合订 PDF 地图集");setObjectName("mapBook");
         setWindowFlags(windowFlags()|Qt::WindowMaximizeButtonHint);
         auto* root=column(this,0,0);
         auto* top=panel();auto* head=row(top,13,9);
-        head->addWidget(glyph("book","#107871",22));head->addWidget(text("合订地图集","heading"));
-        head->addWidget(contextHelp(this,"合订 PDF 与输出格式"));
+        head->addWidget(glyph("book","#107871",22));head->addWidget(text(areaBook?"分区地图集":"合订地图集","heading"));
+        head->addWidget(contextHelp(this,areaBook?"按区出图":"合订 PDF 与输出格式"));
         head->addStretch();head->addWidget(text("全册","muted"));gray=new QCheckBox("灰度");gray->setChecked(current.grayscale);
         head->addWidget(gray);dpi=new QComboBox;dpi->setObjectName("bookDpi");
         for(int v:{96,150,240,300,450,600})dpi->addItem(QString("%1 dpi").arg(v),v);
@@ -160,19 +191,22 @@ public:
         choose(dpi,current.dpi);head->addWidget(dpi);root->addWidget(top);root->addWidget(divider());
         auto* middle=row(nullptr,0,0);root->addLayout(middle,1);
         auto* side=panel();side->setFixedWidth(295);auto* col=column(side,13,10);
-        col->addWidget(text("勾选地图，拖动调整页序","label"));
+        col->addWidget(text(areaBook?"勾选区域，拖动调整页序":"勾选地图，拖动调整页序","label"));
         list=new QListWidget;list->setObjectName("bookPages");list->setIconSize({51,46});
         list->setDragDropMode(QAbstractItemView::InternalMove);
         list->setDefaultDropAction(Qt::MoveAction);list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         list->setTextElideMode(Qt::ElideMiddle);list->setSpacing(2);
-        for(int i=0;i<p.mapCount();++i){
-            const auto& sheet=mapAt(scene,i);const bool live=i==p.mapIndex;
-            Sheet page;page.opt=live?current:readLayout(sheet.printLayout,sheet.mapName);
+        const int count=areaBook?int(plans.size()):p.mapCount();
+        for(int i=0;i<count;++i){
+            Sheet page;page.mapIndex=areaBook?plans.at(i).mapIndex:i;
+            const auto& sheet=mapAt(scene,page.mapIndex);const bool live=page.mapIndex==p.mapIndex;
+            page.name=areaBook?plans.at(i).caption:sheet.mapName;
+            page.opt=areaBook?plans.at(i).layout:live?current:readLayout(sheet.printLayout,sheet.mapName);
             page.opt.plain=false;page.opt.format="pdf";page.opt.grayscale=false;
-            auto* it=new QListWidgetItem(icon("maps"),sheet.mapName,list);
+            auto* it=new QListWidgetItem(icon("maps"),page.name,list);
             it->setData(Qt::UserRole,i);it->setFlags((it->flags()|Qt::ItemIsUserCheckable)&~Qt::ItemIsDropEnabled);
             it->setSizeHint({220,56});
-            it->setToolTip(sheet.mapName+(live?" · 本次编辑":sheet.printLayout.isEmpty()?" · 自动排版":" · 已保存的布局"));
+            it->setToolTip(areaBook?page.opt.title:sheet.mapName+(live?" · 本次编辑":sheet.printLayout.isEmpty()?" · 自动排版":" · 已保存的布局"));
             bool any=std::any_of(sheet.layers.cbegin(),sheet.layers.cend(),[](const auto& l){return l.shown()&&l.opacity>0;});
             if(!any){
                 page.error="本页没有可见的图层。请先开启需要显示的图层。";page.checked=true;
@@ -182,7 +216,7 @@ public:
             it->setCheckState(any?Qt::Checked:Qt::Unchecked);
             sheets<<page;
         }
-        list->setCurrentRow(p.mapIndex);col->addWidget(list,1);
+        list->setCurrentRow(areaBook?0:p.mapIndex);col->addWidget(list,1);
         auto* order=row();auto* up=button("上移","up");auto* down=button("下移","down");
         auto* reverse=button("反选");order->addWidget(up);order->addWidget(down);order->addWidget(reverse);col->addLayout(order);
         connect(up,&QPushButton::clicked,this,[this]{moveItem(-1);});
@@ -203,7 +237,7 @@ public:
         display->addWidget(about);root->addWidget(divider());
         auto* bottom=panel();auto* buttons=row(bottom,12,8);status=text("","muted",true);
         status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-        buttons->addWidget(status,1);auto* cancel=button("返回排版");buttons->addWidget(cancel);
+        buttons->addWidget(status,1);auto* cancel=button(areaBook?"返回选区":"返回排版");buttons->addWidget(cancel);
         publish=button("导出合订 PDF","export","primary");publish->setObjectName("bookExport");
         buttons->addWidget(publish);root->addWidget(bottom);
         connect(publish,&QPushButton::clicked,this,[this]{guard(this,[this]{saveBook();});});
@@ -221,5 +255,9 @@ public:
 }
 QString exportBook(QWidget* parent,const Project& p,const Layout& page) {
     Book dlg(parent,p,page);return dlg.exec()==QDialog::Accepted?dlg.exported:QString{};
+}
+QString reviewAreaBook(QWidget* parent,const Project& p,const Layout& page,const QVector<BookPage>& plans){
+    if(plans.isEmpty())return {};
+    Book dlg(parent,p,page,plans);return dlg.exec()==QDialog::Accepted?dlg.exported:QString{};
 }
 } // namespace mygis

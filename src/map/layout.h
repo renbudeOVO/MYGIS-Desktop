@@ -41,6 +41,7 @@ struct Layout {
     QMap<QString,QString> aliases;
     QRectF fixedView;
     QString fixedCrs;
+    Geometry highlight; // transient map-CRS outline, only on area series pages
 };
 struct LayoutPart {
     QString key,name;
@@ -87,9 +88,11 @@ QVector<LegendRow> arrangeLegend(const QVector<LegendRow>& rows,const Layout& op
 LayoutResult layoutSample(const Project& scene,const Layout& opt,int longest=1220,LayoutCache* cache=nullptr);
 QImage layoutPreview(const Project& scene,const Layout& layout,int longest=940);
 QStringList writeLayout(const Project& scene,const Layout& layout,const QString& target);
+inline constexpr int MaxBookPages=120;
 struct BookPage {
     int mapIndex=0;
     Layout layout;
+    QString caption;
 };
 QStringList writeMapBook(const Project& project,const QVector<BookPage>& pages,const QString& target);
 }
