@@ -156,17 +156,22 @@ QTransform toScreen(const QRectF& r,const QSize& size) {
     const double sx=size.width()/r.width(),sy=size.height()/r.height();
     return QTransform(sx,0,0,-sy,-r.left()*sx,r.bottom()*sy);
 }
-QColor symbolColor(const Symbol& s,const Feature& f) {
-    if (s.classifyField<0 || s.classifyField>=f.values.size() || s.palette.isEmpty()) return s.color;
+int symbolClass(const Symbol& s,const Feature& f) {
+    if (s.classifyField<0 || s.classifyField>=f.values.size() || s.palette.isEmpty()) return -1;
     const QVariant& val=f.values.at(s.classifyField);
-    if (val.isNull()) return QColor("#9da8ad");
+    if (val.isNull()) return -2;
     int i=-1;
     if (s.scheme=="category") i=int(s.categories.indexOf(val.toString()));
     else {
         bool ok=false;auto x=val.toDouble(&ok);
         if (ok) i=int(std::lower_bound(s.breaks.cbegin(),s.breaks.cend(),x)-s.breaks.cbegin());
     }
-    return (i>=0 && i<s.palette.size()) ? s.palette.at(i):s.color;
+    return i>=0&&i<s.palette.size()?i:-1;
+}
+QColor symbolColor(const Symbol& s,const Feature& f) {
+    const int index=symbolClass(s,f);
+    if(index==-2)return QColor("#9da8ad");
+    return index>=0?s.palette.at(index):s.color;
 }
 QString legendCaption(const Layer& l,int i) {
     const auto& s=l.symbol;

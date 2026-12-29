@@ -32,6 +32,7 @@ struct RenderOptions {
 QRectF fitBounds(const QRectF& bounds,const QSize& size,double padding=0);
 QRectF allBounds(const Project& p);
 QTransform toScreen(const QRectF& view,const QSize& size);
+int symbolClass(const Symbol& symbol,const Feature& feature);
 QColor symbolColor(const Symbol& symbol,const Feature& feature);
 Frame render(const Project& project,const RenderOptions& options,const DisplayCache& old={});
 QVector<int> pick(const DisplayLayer& layer,QPointF p,double radius);

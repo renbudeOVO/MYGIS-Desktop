@@ -24,6 +24,7 @@ if(MSVC)
 endif()
 add_library(mygis_core STATIC
   src/core/context.cpp
+  src/map/legend.cpp
   src/analysis/service.cpp
   src/analysis/network.cpp
   src/analysis/selection.cpp

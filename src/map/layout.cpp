@@ -1,4 +1,5 @@
 #include "map/layout.h"
+#include "map/legend.h"
 #include "analysis/raster.h"
 #include "core/geo.h"
 #include "core/context.h"
@@ -14,41 +15,18 @@
 
 namespace mygis {
 namespace {
-struct Key {
-    QColor color;
-    QString text;
-    int kind=0;
-    QVector<QColor> ramp;
-};
 struct Page {
     QSize units;
     QSize pixels;
     QRect map;
     QRect legend;
     Frame drawn;
-    QVector<Key> entries;
+    QVector<LegendEntry> entries;
     QString crs;
 };
-QVector<Key> keys(const Project& project) {
-    QVector<Key> result;
-    for(const auto& l:project.layers) {
-        if(!l.visible || l.opacity<=0)continue;
-        auto type=wkbFlatten(l.data.geometryType);
-        int kind=l.raster?3:(type==wkbPoint||type==wkbMultiPoint)?1:(type==wkbLineString||type==wkbMultiLineString)?2:0;
-        if(kind==1 && l.symbol.pointSize<=0 && l.symbol.labelField>=0)continue;
-        if(l.raster){
-            auto symbol=rasterLegend(l.image,l.rasterStyle);
-            result<<Key{{},l.name,-1};
-            if(!symbol.caption.isEmpty())result<<Key{{},symbol.caption,symbol.ramp.isEmpty()?-2:3,symbol.ramp};
-            for(const auto& item:symbol.items)result<<Key{item.second,item.first,0};
-            continue;
-        }
-        if(l.symbol.palette.isEmpty()||l.symbol.classifyField<0)result<<Key{l.symbol.color,l.name,kind};
-        else {
-            result<<Key{{},l.name,-1};
-            for(int i=0;i<l.symbol.palette.size();++i)result<<Key{l.symbol.palette[i],legendCaption(l,i),kind};
-        }
-    }
+QVector<LegendEntry> keys(const Project& project) {
+    QVector<LegendEntry> result;
+    for(const auto& layer:project.layers)result+=layerLegend(layer);
     return result;
 }
 Page prepare(const Project& scene,const Layout& opt,int edge) {
