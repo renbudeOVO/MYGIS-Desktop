@@ -94,6 +94,30 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
     o.title="青屿湾公交与地形";o.subtitle="公共交通网络与自然地貌对照";o.paper="a3";
     auto pair=layoutSample(p,o,1260,&cache);CHECK(pair.image.width()==1260);
     if(!images.isEmpty()){CHECK(pair.image.save(images+"/compare.png"));writeLayout(p,o,images+"/compare.pdf");}
+    auto setScale=copy;setScale.dpi=150;setScale.targetScale=25000;setScale.whole=true;
+    setScale=readLayout(layoutJson(setScale));CHECK(setScale.targetScale==25000);
+    for(auto paper:{"a4","a5","a3","square"}){
+        setScale.paper=paper;
+        auto preview=layoutSample(p,setScale,1110);
+        CHECK(std::abs(preview.denominator-25000.)<.03);
+        auto center=preview.mapView.center();setScale.positions["map"]={45,110,540,565};
+        auto resized=layoutSample(p,setScale,1052);
+        CHECK(std::abs(resized.denominator-25000.)<.03&&
+              (center-resized.mapView.center()).manhattanLength()<1e-5);
+        setScale.positions.clear();
+    }
+    auto b=readLayout({},"青屿湾  ·  地形");b.paper="a5";b.portrait=true;b.dpi=150;
+    b.fillFrame=true;
+    auto hill=p;switchMap(hill,1);auto fitted=layoutSample(hill,b,970);
+    CHECK(fitted.mapView.width()<=hill.view.width()+.001&&fitted.mapView.height()<=hill.view.height()+.001);
+    b.subtitle="高程晕渲与等高线";b.byline="MYGIS 练习数据 · 地形为模拟高程";b.ratio=true;
+    auto path=images.isEmpty()?tmp.filePath("合订.pdf"):images+"/map-book.pdf";
+    auto bad=tmp.filePath("不完整的图集.pdf");auto breakPage=b;breakPage.plain=true;
+    FAILS(writeMapBook(p,{{0,copy},{1,breakPage}},bad));CHECK(!QFile::exists(bad));
+    FAILS(writeMapBook(p,{},bad));FAILS(writeMapBook(p,{{12,b}},bad));CHECK(!QFile::exists(bad));
+    auto booklet=writeMapBook(p,{{0,copy},{1,b},{0,o}},path);
+    CHECK(booklet.size()==1&&read(path).startsWith("%PDF"));
+    FAILS(writeMapBook(p,{{0,o}},path));
     if(!pair.warnings.isEmpty())fprintf(stdout,"pair warnings: %s\n",qPrintable(pair.warnings.join(" / ")));
     auto missing=p;eraseMap(missing,1);FAILS(layoutPreview(missing,o));
     setPreset(o,"edge");o.theme=3;o.paper="slide";o.annotation.clear();

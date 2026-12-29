@@ -29,10 +29,10 @@ QPushButton:hover, QToolButton:hover { border-color:#87b9b1; background:#f0f8f7;
 QPushButton:pressed, QToolButton:pressed, QPushButton:checked, QToolButton:checked { background:#dff2ed; color:#076c60; border-color:#95cfc1; }
 QPushButton:focus, QToolButton:focus { border-color:#56afa3; }
 QPushButton:disabled, QToolButton:disabled {color:#9caeb3; background:#f6f8f9; border-color:#ebeff0;}
-QPushButton#primary { background:#087e70; color:#fff; border-color:#087e70; font-weight:600; }
-QPushButton#primary:hover {background:#086d62; border-color:#086d62;}
-QPushButton#primary:pressed {background:#07564f;}
-QPushButton#primary:disabled {background:#a3c6bf; border-color:#a3c6bf;}
+QPushButton#bookExport, QPushButton#primary { background:#087e70; color:#fff; border-color:#087e70; font-weight:600; }
+QPushButton#bookExport:hover, QPushButton#primary:hover {background:#086d62; border-color:#086d62;}
+QPushButton#bookExport:pressed, QPushButton#primary:pressed {background:#07564f;}
+QPushButton#bookExport:disabled, QPushButton#primary:disabled {background:#a3c6bf; border-color:#a3c6bf;}
 QPushButton#link {background:transparent;color:#0c796f; border:0; padding:3px 5px;}
 QPushButton#link:hover {background:#e6f6f1;}
 QPushButton#danger {color:#bd4833;}
@@ -105,6 +105,10 @@ QGroupBox::title {subcontrol-origin:margin; left:10px; padding:0 4px; font-weigh
 
 /* Discovery and task navigation */
 QDialog#layerKey {background:#fff; border:1px solid #bfd3d4;border-radius:8px;}
+QListWidget#bookPages {border:1px solid #dbe6e7;background:#fafcfc;border-radius:7px;outline:none;}
+QListWidget#bookPages::item {padding:4px;border-radius:5px;}
+QListWidget#bookPages::item:selected {background:#dff1ec;color:#125d54;}
+QListWidget#bookPages::item:!selected:hover {background:#eff5f5;}
 QListWidget#legendList {background:#f6f9fa;border:1px solid #e0ecee;border-radius:6px;outline:none;}
 QDialog#layerKey QPushButton {font-size:12px;padding:6px 7px;}
 QPushButton#keySelect {background:#087e70;border:1px solid #087e70;color:white;}

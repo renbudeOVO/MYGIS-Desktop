@@ -19,10 +19,10 @@ struct Layout {
     QString title,byline,annotation,subtitle,legendTitle="图例";
     bool portrait=false,legend=true,scale=true,north=true;
     bool labels=true,selected=false,plain=false,coordinates=false;
-    int theme=0,dpi=300;
+    int theme=0,dpi=300,targetScale=0;
     QString paper="a4",format="pdf",preset="atlas";
     bool inset=false,whole=false,grayscale=false,neatline=true,counts=false,ratio=false;
-    bool matchExtent=false,locator=true;
+    bool matchExtent=false,locator=true,fillFrame=false;
     int columns=0,grid=1,northStyle=0,scaleStyle=0;
     int entryCount=-1; // derived from the current map, never saved
     double legendSize=13,legendOpacity=.96,legendGap=1.52;
@@ -82,4 +82,9 @@ QVector<LegendRow> arrangeLegend(const QVector<LegendRow>& rows,const Layout& op
 LayoutResult layoutSample(const Project& scene,const Layout& opt,int longest=1220,LayoutCache* cache=nullptr);
 QImage layoutPreview(const Project& scene,const Layout& layout,int longest=940);
 QStringList writeLayout(const Project& scene,const Layout& layout,const QString& target);
+struct BookPage {
+    int mapIndex=0;
+    Layout layout;
+};
+QStringList writeMapBook(const Project& project,const QVector<BookPage>& pages,const QString& target);
 }

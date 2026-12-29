@@ -92,6 +92,7 @@ add_library(mygis_ui STATIC
   src/ui/window_route.cpp
   src/ui/guide.cpp
   src/ui/layout_dialog.cpp
+  src/ui/book_dialog.cpp
   src/ui/layout_canvas.cpp
   src/ui/relief_dialog.cpp
   src/ui/batch.cpp

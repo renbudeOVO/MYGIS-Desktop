@@ -241,6 +241,24 @@ void layoutTest(QWidget* host,Project scene,const QString& file){
         child<QLineEdit>(d,"layoutSubtitle")->setText("沿江街区的公交网络与轨道接驳");
         child<QLineEdit>(d,"layoutByline")->setText("青屿湾练习工程   /   虚构城市示例");
         waitLayout(d);shot(d,"layout");
+        auto* scale=child<QSpinBox>(d,"pageScale");
+        scale->setValue(25000);waitLayout(d);
+        CHECK(!child<QCheckBox>(d,"fillMapFrame")->isEnabled());
+        shot(d,"layout-scale");scale->setValue(0);waitLayout(d);
+        CHECK(child<QCheckBox>(d,"fillMapFrame")->isEnabled());
+        inside([](QDialog* book){
+            CHECK(book->objectName()=="mapBook");
+            auto* pages=child<QListWidget>(book,"bookPages");CHECK(pages->count()==2);
+            auto* output=child<QPushButton>(book,"bookExport");
+            CHECK(QTest::qWaitFor([&]{return output->isEnabled();},14000));
+            shot(book,"book");named(book,"反选")->click();CHECK(!output->isEnabled());
+            named(book,"反选")->click();CHECK(output->isEnabled());
+            pages->setCurrentRow(1);named(book,"上移")->click();
+            CHECK(pages->item(0)->data(Qt::UserRole).toInt()==1);
+            child<QCheckBox>(book)->click();shot(book,"book-mono");
+            book->resize(840,590);shot(book,"book-compact");book->reject();
+        });
+        child<QPushButton>(d,"layoutBook")->click();CHECK(problemSeen.isEmpty());
         auto north=canvas->screenBox("north");CHECK(north.isValid());
         auto from=north.center().toPoint(),to=from+QPoint(-85,43);
         QTest::mousePress(canvas,Qt::LeftButton,{},from);

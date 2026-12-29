@@ -2,6 +2,7 @@
 #include "ui/widgets.h"
 #include "ui/jobs.h"
 #include "ui/layout_canvas.h"
+#include "ui/book_dialog.h"
 #include "ui/map_preview.h"
 #include "map/symbols.h"
 #include "core/maps.h"
@@ -9,6 +10,8 @@
 #include <QButtonGroup>
 #include <QDialog>
 #include <QDoubleSpinBox>
+#include <QSpinBox>
+#include <QMenu>
 #include <QFileInfo>
 #include <QFontComboBox>
 #include <QFormLayout>
@@ -113,6 +116,8 @@ class Editor final:public QDialog{
     QTimer pending;
     int revision=0;
     bool syncing=true,working=false;
+    QSpinBox* targetScale;
+    QPushButton* book;
     QStringList lastWarnings;
     QString lastError;
     QRectF displayed;
@@ -145,6 +150,7 @@ class Editor final:public QDialog{
         undoButton->setEnabled(!undoStack.isEmpty());redoButton->setEnabled(!redoStack.isEmpty());
         exportButton->setEnabled(!busy()&&lastError.isEmpty()&&(!opt.plain||!scene.crs.isEmpty()));
         save->setEnabled(!busy()&&lastError.isEmpty());
+        book->setEnabled(!busy()&&lastError.isEmpty()&&!opt.plain);
     }
     void request(){
         ++revision;
@@ -282,13 +288,35 @@ class Editor final:public QDialog{
         col->addWidget(divider());
         col->addWidget(text("地图范围与内容","label"));
         scope=combo("layoutScope",{{"跟随当前地图视野",0},{"全部可见图层的范围",1},{"锁定当前版面范围",2}});
-        col->addWidget(scope);
+        auto* extentRow=row();extentRow->addWidget(scope,1);
+        auto* fill=toggle("铺满图框",&Layout::fillFrame,"fillMapFrame");
+        fill->setToolTip("保持比例并从中心裁切边缘，减少图框留白。指定比例后以比例为准。");
+        extentRow->addWidget(fill);col->addLayout(extentRow);
         connect(scope,&QComboBox::currentIndexChanged,this,[this]{change([&]{
             opt.whole=scope->currentIndex()==1;
             if(scope->currentIndex()==2){
                 opt.fixedView=displayed.isValid()?displayed:scene.view;opt.fixedCrs=scene.crs;
             }else{opt.fixedView={};opt.fixedCrs.clear();}
         });});
+        auto* ratioRow=panel("ratioRow");auto* scaleEdit=row(ratioRow,0,5);
+        scaleEdit->addWidget(text("出图比例","muted"));
+        targetScale=new QSpinBox;targetScale->setObjectName("pageScale");
+        targetScale->setRange(0,1000000000);targetScale->setKeyboardTracking(false);
+        targetScale->setPrefix("1 ∶ ");targetScale->setSpecialValueText("自动适配");
+        targetScale->setGroupSeparatorShown(true);
+        targetScale->setToolTip("输入分母，以图框中心的实际地面距离估算。平移保持比例，滚轮缩放恢复自由范围。设为 0 自动适配。");
+        scaleEdit->addWidget(targetScale,1);
+        auto* common=tool("chevron","常用","常用出图比例");
+        auto* menu=new QMenu(common);
+        for(int n:{0,500,1000,2000,5000,10000,25000,50000,100000,250000,500000,1000000}){
+            auto label=n?QString("1 ∶ %1").arg(QLocale(QLocale::Chinese).toString(n)):QString("自动适配");
+            menu->addAction(label,this,[this,n]{targetScale->setValue(n);});
+        }
+        common->setMenu(menu);common->setPopupMode(QToolButton::InstantPopup);
+        scaleEdit->addWidget(common);col->addWidget(ratioRow);
+        connect(targetScale,&QSpinBox::valueChanged,this,[this](int denominator){
+            change([&]{opt.targetScale=denominator;},"scale-value");
+        });
         auto* show=row();labels=toggle("标注",&Layout::labels);selected=toggle("选中高亮",&Layout::selected);
         grayscale=toggle("灰度输出",&Layout::grayscale,"pageGrayscale");
         show->addWidget(labels);show->addWidget(selected);show->addWidget(grayscale);col->addLayout(show);
@@ -526,7 +554,11 @@ class Editor final:public QDialog{
         scheme->setCurrentIndex(opt.theme);grid->setCurrentIndex(opt.coordinates?opt.grid:0);
         if(auto* b=presets->button(int(ids.indexOf(opt.preset))))b->setChecked(true);
         if(opt.annotation!=annotation->toPlainText())annotation->setPlainText(opt.annotation);
+        scope->setItemText(1,opt.targetScale&&!opt.plain?"以全部可见图层为中心":"全部可见图层的范围");
         scope->setCurrentIndex(opt.whole?1:opt.fixedView.isValid()?2:0);
+        auto* fill=findChild<QCheckBox*>("fillMapFrame");fill->setVisible(!opt.plain);fill->setEnabled(!opt.targetScale);
+        targetScale->setValue(opt.targetScale);
+        findChild<QWidget*>("ratioRow")->setVisible(!opt.plain);
         bool layout=!opt.plain;
         paper->setVisible(layout);orientation->setVisible(layout);decoration->setVisible(layout);
         tabs->setTabEnabled(1,layout);tabs->setTabEnabled(2,layout);
@@ -680,14 +712,25 @@ public:
             stopModes();change([&]{opt.insetCenter=relative;opt.inset=true;});
         });
         connect(canvas,&LayoutCanvas::extentChanged,this,[this](QRectF extent){
-            change([&]{opt.whole=false;opt.fixedView=extent;opt.fixedCrs=scene.crs;},"extent");
+            change([&]{
+                if(displayed.isValid()&&std::abs(displayed.width()-extent.width())>displayed.width()*1e-6)opt.targetScale=0;
+                opt.whole=false;opt.fillFrame=false;opt.fixedView=extent;opt.fixedCrs=scene.crs;
+            },"extent");
         });
         outer->addWidget(divider());
         auto* footer=panel();auto* actions=row(footer,11,6);outer->addWidget(footer);
         status=text("","muted",true);status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);actions->addWidget(status,1);
         auto* cancel=button("取消");save=button("保存布局","save");save->setObjectName("saveLayout");
         exportButton=button("导出并保存布局","export","primary");exportButton->setProperty("action","exportLayout");
-        actions->addWidget(cancel);actions->addWidget(save);actions->addWidget(exportButton);
+        book=button("合订 PDF","book");book->setObjectName("layoutBook");
+        book->setToolTip("将同一工程中多张地图合订，保存当前版式");book->setVisible(scene.mapCount()>1);
+        connect(book,&QPushButton::clicked,this,[this]{
+            guard(this,[this]{
+                const auto path=exportBook(this,scene,opt);
+                if(!path.isEmpty()){exported=path;accept();}
+            });
+        });
+        actions->addWidget(cancel);actions->addWidget(save);actions->addWidget(book);actions->addWidget(exportButton);
         for(auto* b:findChildren<QPushButton*>())b->setAutoDefault(false);
         connect(cancel,&QPushButton::clicked,this,&QDialog::reject);
         connect(save,&QPushButton::clicked,this,&QDialog::accept);

@@ -189,10 +189,10 @@ QJsonObject layoutJson(const Layout& o){
     for(const auto& n:o.notes)notes.append(QJsonObject{{"key",n.key},{"text",n.text}});
     return {{"version",1},{"title",o.title},{"subtitle",o.subtitle},{"note",o.annotation},{"byline",o.byline},
         {"portrait",o.portrait},{"legend",o.legend},{"scale",o.scale},{"north",o.north},{"labels",o.labels},
-        {"selected",o.selected},{"plain",o.plain},{"coordinates",o.coordinates},{"theme",o.theme},{"dpi",o.dpi},
+        {"selected",o.selected},{"plain",o.plain},{"coordinates",o.coordinates},{"theme",o.theme},{"dpi",o.dpi},{"targetScale",o.targetScale},
         {"paper",o.paper},{"format",o.format},{"preset",o.preset},{"inset",o.inset},{"whole",o.whole},
         {"grayscale",o.grayscale},{"neatline",o.neatline},{"counts",o.counts},{"ratio",o.ratio},
-        {"match",o.matchExtent},{"locator",o.locator},{"columns",o.columns},{"grid",o.grid},
+        {"match",o.matchExtent},{"locator",o.locator},{"fillFrame",o.fillFrame},{"columns",o.columns},{"grid",o.grid},
         {"northStyle",o.northStyle},{"scaleStyle",o.scaleStyle},{"legendSize",o.legendSize},
         {"legendOpacity",o.legendOpacity},{"legendGap",o.legendGap},{"legendTitle",o.legendTitle},
         {"zoom",o.insetZoom},{"cx",o.insetCenter.x()},{"cy",o.insetCenter.y()},
@@ -212,6 +212,7 @@ Layout readLayout(const QJsonObject& j,const QString& defaultTitle){
     o.scale=j["scale"].toBool(true);o.labels=j["labels"].toBool(true);o.selected=j["selected"].toBool();
     o.plain=j["plain"].toBool();o.coordinates=j["coordinates"].toBool();
     o.theme=std::clamp(j["theme"].toInt(),0,4);o.dpi=std::clamp(j["dpi"].toInt(300),72,600);
+    o.targetScale=std::clamp(j["targetScale"].toInt(),0,1000000000);
     auto choice=[&](QString key,QStringList names){
         auto value=j[key].toString();return names.contains(value)?value:names.first();
     };
@@ -220,6 +221,7 @@ Layout readLayout(const QJsonObject& j,const QString& defaultTitle){
     o.preset=choice("preset",{"atlas","edge","report","compare"});
     o.inset=j["inset"].toBool();o.whole=j["whole"].toBool();o.grayscale=j["grayscale"].toBool();
     o.neatline=j["neatline"].toBool(true);o.counts=j["counts"].toBool();o.ratio=j["ratio"].toBool();
+    o.fillFrame=j["fillFrame"].toBool();
     o.matchExtent=j["match"].toBool();o.locator=j["locator"].toBool(true);
     o.columns=std::clamp(j["columns"].toInt(),0,6);o.grid=std::clamp(j["grid"].toInt(1),1,3);
     o.northStyle=std::clamp(j["northStyle"].toInt(),0,2);o.scaleStyle=std::clamp(j["scaleStyle"].toInt(),0,2);

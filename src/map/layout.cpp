@@ -207,6 +207,26 @@ Page prepare(const Project& scene,const Layout& o,int edge,LayoutCache* cache=nu
        qint64(p.primarySize.width())*p.primarySize.height()>65000000)
         problem("页面过大，请降低分辨率或改用较小纸张。");
     auto t=colors(o);p.accent=t.accent;p.ink=t.ink;p.paper=t.paper;p.legendColor=t.legend;
+    if(!o.plain&&!o.targetScale&&o.fillFrame&&p.main.view.isValid()){
+        const auto center=p.main.view.center();
+        const double res=std::min(p.main.view.width()/p.primarySize.width(),
+                                  p.main.view.height()/p.primarySize.height());
+        p.main.view=QRectF(QPointF{},QSizeF(p.primarySize)*res);
+        p.main.view.moveCenter(center);
+    }
+    if(!o.plain&&o.targetScale>0){
+        auto c=p.main.view.center();
+        const auto meters=metersPerUnit(p.main.crs,c);
+        if(!std::isfinite(meters)||meters<=0)
+            problem("无法计算图框中心的比例。请核对地图坐标系或改用自动比例。");
+        const double paperMeters=p.map.width()/p.units.width()*sheetMM(o).width()/1000.;
+        const double w=paperMeters*o.targetScale/meters;
+        p.main.view=QRectF(0,0,w,w*p.primarySize.height()/p.primarySize.width());
+        p.main.view.moveCenter(c);
+        if(!p.main.view.isValid()||!std::isfinite(w))problem("指定的比例尺超出地图范围。");
+        if(!p.main.view.intersects(allBounds(p.main)))
+            p.warning("当前比例的主图范围没有覆盖可见图层，请调整图内范围。");
+    }
     p.drawn.view=fitBounds(p.main.view,p.primarySize);
     if(!o.plain)prepareInset(p,scene,o,cache);
     if(!direct)p.drawn=drawFrame(p.main,o,frameOptions(p,o,false),cache,false);
@@ -246,17 +266,44 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
     if(fontSize+1<o.legendSize)page.warning("已缩小图例字号。可拉高图例、增加列数或减少条目。");
     const double step=fontSize*o.legendGap;
     const int capacity=std::max(1,int(maxH/step));
-    const int rows=std::min(capacity,required);
-    const double spacing=std::min(step*1.16,maxH/rows);
+    int rows=std::min(capacity,required);
     const double width=(rect.width()-margin*2+9)/columns;
     const int total=rows*columns;
     const bool over=n>total;
     if(over)page.warning(QString("图例放不下 %1 项。请拉高图例、增加列数或隐藏不需要的条目。").arg(n-total+1));
+
+    // Read down a column. Keep a heading with its first symbol whenever the
+    // existing rectangle allows it, without dropping entries to gain space.
+    QVector<int> cells;
+    auto arrange=[&](int height,bool keepGroup) {
+        QVector<int> positions;
+        int pos=0;
+        for(int i=0;i<n;++i){
+            const auto& row=page.entries.at(i);
+            if(row.entry.kind==-1&&i+1<n&&page.entries.at(i+1).layer==row.layer){
+                int count=2;
+                if(keepGroup)while(i+count<n&&page.entries.at(i+count).layer==row.layer&&count<=height)++count;
+                if(count>height)count=2;
+                int left=height-pos%height;
+                if(count>left)pos+=left;
+            }
+            if(pos>=height*columns)return false;
+            positions<<pos++;
+        }
+        cells=std::move(positions);rows=height;return true;
+    };
+    if(columns>1&&!over){
+        for(int h=rows;h<=capacity&&h<=required+columns&&cells.isEmpty();++h){
+            if(h>=2&&(arrange(h,true)||arrange(h,false)))break;
+        }
+    }
+    const double spacing=std::min(step*1.16,maxH/rows);
     QHash<QUuid,const Layer*> lookup;
     for(const auto& layer:std::as_const(page.main.layers))lookup[layer.id]=&layer;
     for(int i=0;i<std::min(n,total);++i){
         const auto& row=page.entries.at(i);const auto& e=row.entry;
-        const double x=margin+(i/rows)*width,y=top+(i%rows+.5)*spacing;
+        const int cell=cells.value(i,i);
+        const double x=margin+(cell/rows)*width,y=top+(cell%rows+.5)*spacing;
         const double sample=fontSize*1.85,h=fontSize*1.06;
         double dx=e.kind<0?0:sample+7;
         auto* layer=lookup.value(row.layer);
@@ -602,33 +649,58 @@ LayoutResult layoutSample(const Project& scene,const Layout& o,int edge,LayoutCa
 QImage layoutPreview(const Project& scene,const Layout& o,int edge){
     return layoutSample(scene,o,edge).image;
 }
+QStringList writeMapBook(const Project& project,const QVector<BookPage>& pages,const QString& target){
+    if(pages.isEmpty()||pages.size()>MaxMaps)problem("请选取 1 到 32 页地图。");
+    if(QFileInfo(target).suffix().compare("pdf",Qt::CaseInsensitive)!=0)problem("合订地图的文件扩展名应为 .pdf。");
+    const auto& first=pages.first().layout;
+    if(first.dpi<72||first.dpi>600)problem("输出分辨率需在 72 与 600 dpi 之间。");
+    NewDataset output(target);QFile device(output.path());
+    if(!device.open(QIODevice::WriteOnly))problem("创建 PDF 文件失败。");
+    {
+        QPdfWriter pdf(&device);pdf.setCreator("MYGIS 2.1");
+        pdf.setTitle(pages.size()==1?first.title:QStringLiteral("MYGIS 地图集"));
+        pdf.setResolution(first.dpi);
+        if(first.grayscale)pdf.setColorModel(QPdfWriter::ColorModel::Grayscale);
+        QPainter pen;
+        for(int i=0;i<pages.size();++i){
+            const auto& plan=pages.at(i);
+            const auto& o=plan.layout;
+            if(o.plain||o.dpi!=first.dpi||o.grayscale!=first.grayscale)
+                problem("PDF 各页需要使用同一分辨率与色彩模式，请检查合订设置。");
+            Project scene=project;switchMap(scene,plan.mapIndex);
+            progress(double(i)/pages.size(),QString("排版第 %1 / %2 页  ·  %3").arg(i+1).arg(pages.size()).arg(scene.mapName));
+            auto px=outputPixels(o);
+            auto page=prepare(scene,o,std::max(px.width(),px.height()),nullptr,true);
+            auto mm=sheetMM(o);
+            if(mm.width()>mm.height())mm.transpose();
+            QPageSize paper(mm,QPageSize::Millimeter,"MYGIS",QPageSize::ExactMatch);
+            if(!pdf.setPageLayout(QPageLayout(paper,o.portrait?QPageLayout::Portrait:QPageLayout::Landscape,
+                                               QMarginsF{},QPageLayout::Millimeter)))problem("无法设置 PDF 纸张尺寸。");
+            if(i==0){
+                if(!pen.begin(&pdf))problem("PDF 画布初始化失败。");
+            }else if(!pdf.newPage())problem("PDF 新建页面失败。");
+            paintPage(pen,page,o,{pdf.width(),pdf.height()});
+        }
+        if(!pen.end())problem("PDF 渲染失败。");
+    }
+    if(!device.flush()||device.error()!=QFile::NoError)problem("写入地图集失败，请检查磁盘空间。");
+    device.close();progress(1,"保存 PDF");return output.commit();
+}
 QStringList writeLayout(const Project& scene,const Layout& opt,const QString& target) {
     QString suffix=QFileInfo(target).suffix().toLower();
     if(suffix!="png"&&!((suffix=="pdf"||suffix=="svg")&&!opt.plain)&&!(opt.plain&&(suffix=="tif"||suffix=="tiff")))
         problem("排版地图可保存为 PDF、SVG 或 PNG，纯地图可保存为 GeoTIFF 或 PNG。");
     if(opt.dpi<72||opt.dpi>600)problem("输出分辨率需在 72 与 600 dpi 之间。");
+    if(suffix=="pdf")return writeMapBook(scene,{{scene.mapIndex,opt}},target);
     if(opt.plain&&scene.crs.isEmpty())problem("请先定义地图坐标系，再导出带地理定位的地图。");
     NewDataset output(target);
     auto px=outputPixels(opt);
-    auto page=prepare(scene,opt,std::max(px.width(),px.height()),nullptr,suffix=="pdf"||suffix=="svg");
+    auto page=prepare(scene,opt,std::max(px.width(),px.height()),nullptr,suffix=="svg");
     progress(.8,"写入地图文件");
-    if(suffix=="pdf"||suffix=="svg"){
+    if(suffix=="svg"){
         QFile device(output.path());
         if(!device.open(QIODevice::WriteOnly))problem("创建排版文件失败。");
-        if(suffix=="pdf"){
-            QPdfWriter pdf(&device);pdf.setTitle(opt.title);pdf.setCreator("MYGIS 2.1");
-            pdf.setResolution(opt.dpi);
-            if(opt.grayscale)pdf.setColorModel(QPdfWriter::ColorModel::Grayscale);
-            auto mm=sheetMM(opt);
-            if(mm.width()>mm.height())mm.transpose();
-            QPageSize paper(mm,QPageSize::Millimeter,"MYGIS",QPageSize::ExactMatch);
-            if(!pdf.setPageSize(paper)||!pdf.setPageOrientation(opt.portrait?QPageLayout::Portrait:QPageLayout::Landscape)
-                ||!pdf.setPageMargins(QMarginsF{},QPageLayout::Millimeter))problem("无法设置 PDF 纸张尺寸。");
-            QPainter pen(&pdf);
-            if(!pen.isActive())problem("PDF 画布初始化失败。");
-            paintPage(pen,page,opt,{pdf.width(),pdf.height()});
-            if(!pen.end())problem("PDF 渲染失败。");
-        }else{
+        {
             // SVG 1.1 honours painter clipping at frame boundaries. Raster
             // layers are embedded, paths and layout text stay individually editable.
             QTemporaryFile temp(output.path()+".XXXXXX");
