@@ -9,6 +9,9 @@
 #include <QPainterPath>
 #include <QPdfWriter>
 #include <QSvgGenerator>
+#include <QTemporaryFile>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 #include <QPageSize>
 #include <QFile>
 #include <QFileInfo>
@@ -64,11 +67,68 @@ void rounded(QPainter& p,QRectF rc,QColor color,double radius=4.){
 bool hasLayers(const MapState& scene){
     return std::any_of(scene.layers.cbegin(),scene.layers.cend(),[](const Layer& l){return l.shown()&&l.opacity>0;});
 }
-Frame drawFrame(const Project& scene,const Layout& o,QSize size,double factor,LayoutCache* cache,bool second){
-    RenderOptions ro{size,factor,scene.background,o.selected,o.labels};
+QRectF locateInset(const Page& p){
+    const auto& main=p.drawn.view;
+    const auto& detail=p.detail.view;
+    if(!main.isValid()||!detail.isValid())return {};
+    const auto m=p.map;
+    return m.intersected({m.x()+(detail.left()-main.left())/main.width()*m.width(),
+                          m.y()+(main.bottom()-detail.bottom())/main.height()*m.height(),
+                          detail.width()/main.width()*m.width(),detail.height()/main.height()*m.height()});
+}
+QLineF connector(QRectF where,QRectF area){
+    if(where.isEmpty()||area.isEmpty()||where.intersects(area))return {};
+    auto closest=[](QRectF r,QPointF c){
+        return QPointF(std::clamp(c.x(),r.left(),r.right()),std::clamp(c.y(),r.top(),r.bottom()));
+    };
+    return {closest(where,area.center()),closest(area,where.center())};
+}
+RenderOptions frameOptions(const Page& page,const Layout& o,bool second){
+    const auto area=second?page.inset:page.map;
+    const auto size=second?page.secondarySize:page.primarySize;
+    const auto& scene=second?page.second:page.main;
+    RenderOptions options{size,page.factor,scene.background,o.selected,o.labels};
+    if(o.plain)return options;
+    options.grayRaster=page.direct&&o.grayscale;
+    options.paperWidthMM=sheetMM(o).width()*area.width()/page.units.width();
+    if(!o.labels||area.isEmpty())return options;
+    auto reserve=[&](QRectF obstacle){
+        auto box=obstacle.adjusted(-1.5,-1.5,1.5,1.5).intersected(area);
+        if(box.isEmpty())return;
+        double sx=size.width()/area.width(),sy=size.height()/area.height();
+        options.reserved.append(QRectF((box.x()-area.x())*sx,(box.y()-area.y())*sy,
+                                       box.width()*sx,box.height()*sy));
+    };
+    for(auto it=page.rects.constBegin();it!=page.rects.constEnd();++it){
+        const auto& key=it.key();
+        if(key=="map"||(key=="inset"&&second))continue;
+        if(key!="north"&&key!="scale"&&key!="legend"&&key!="inset"&&key!="crs"&&
+           itemText(o,key).trimmed().isEmpty())continue;
+        reserve(it.value());
+    }
+    if(!second&&page.shown("inset")&&o.locator&&(o.insetMap.isNull()||o.insetMap==scene.mapId)){
+        const auto box=locateInset(page);
+        if(box.isValid()){
+            // Keep text inside the rectangle when it fits, only occupy its four edges.
+            reserve({box.topLeft(),QSizeF(box.width(),.8)});
+            reserve({box.bottomLeft(),QSizeF(box.width(),.8)});
+            reserve({box.topLeft(),QSizeF(.8,box.height())});
+            reserve({box.topRight(),QSizeF(.8,box.height())});
+            const auto line=connector(box,page.rects.value("inset"));
+            if(!line.isNull()){
+                const int pieces=std::max(1,qCeil(line.length()/9));
+                for(int i=0;i<pieces;++i)
+                    reserve(QRectF(line.pointAt(double(i)/pieces),line.pointAt(double(i+1)/pieces)).normalized());
+            }
+        }
+    }
+    if(second&&o.preset=="compare")reserve({area.left(),area.bottom()-25,area.width(),25});
+    return options;
+}
+Frame drawFrame(const Project& scene,const Layout& o,const RenderOptions& ro,LayoutCache* cache,bool second){
     QByteArray key;
     QDataStream ds(&key,QIODevice::WriteOnly);
-    ds<<scene.mapId<<size<<scene.view<<factor<<o.selected<<o.labels;
+    ds<<scene.mapId<<ro.size<<scene.view<<ro.scale<<o.selected<<o.labels<<ro.paperWidthMM<<ro.reserved;
     if(cache&&key==(second?cache->secondaryKey:cache->primaryKey))return second?cache->secondary:cache->primary;
     DisplayCache prior;
     if(cache)prior=(second?cache->secondary:cache->primary).cache;
@@ -109,7 +169,7 @@ void prepareInset(Page& p,const Project& project,const Layout& o,LayoutCache* ca
         p.insetTitle="局部放大  ·  "+QString::number(o.insetZoom,'g',4)+"×";
     }
     if(!o.insetTitle.trimmed().isEmpty())p.insetTitle=o.insetTitle.trimmed();
-    if(!p.direct)p.detail=drawFrame(p.second,o,p.secondarySize,p.factor,cache,true);
+    if(!p.direct)p.detail=drawFrame(p.second,o,frameOptions(p,o,true),cache,true);
     else p.detail.view=fitBounds(p.second.view,p.secondarySize);
 }
 Page prepare(const Project& scene,const Layout& o,int edge,LayoutCache* cache=nullptr,bool direct=false){
@@ -147,9 +207,9 @@ Page prepare(const Project& scene,const Layout& o,int edge,LayoutCache* cache=nu
        qint64(p.primarySize.width())*p.primarySize.height()>65000000)
         problem("页面过大，请降低分辨率或改用较小纸张。");
     auto t=colors(o);p.accent=t.accent;p.ink=t.ink;p.paper=t.paper;p.legendColor=t.legend;
-    if(!direct)p.drawn=drawFrame(p.main,o,p.primarySize,p.factor,cache,false);
-    else p.drawn.view=fitBounds(p.main.view,p.primarySize);
+    p.drawn.view=fitBounds(p.main.view,p.primarySize);
     if(!o.plain)prepareInset(p,scene,o,cache);
+    if(!direct)p.drawn=drawFrame(p.main,o,frameOptions(p,o,false),cache,false);
     p.crs=scene.crs.isEmpty()?"未定义坐标系":crsId(scene.crs);
     return p;
 }
@@ -409,7 +469,7 @@ void drawFrameInto(QPainter& pen,Page& page,const Layout& o,bool secondary){
     const auto size=secondary?page.secondarySize:page.primarySize;
     const auto& scene=secondary?page.second:page.main;
     pen.save();pen.translate(area.topLeft());pen.scale(area.width()/size.width(),area.height()/size.height());
-    f=paintMap(pen,scene,{size,page.factor,scene.background,o.selected,o.labels});
+    f=paintMap(pen,scene,frameOptions(page,o,secondary));
     pen.restore();
     if(!f.errors.isEmpty())problem("矢量地图渲染未完成。\n"+f.errors.join("\n"));
 }
@@ -417,21 +477,13 @@ void inset(QPainter& p,Page& page,const Layout& o){
     if(!page.shown("inset"))return;
     auto area=page.rects.value("inset");
     if(o.locator&&(o.insetMap.isNull()||o.insetMap==page.main.mapId)){
-        const auto& view=page.drawn.view;const auto& inset=page.detail.view;
-        auto m=page.map;
-        QRectF where(m.x()+(inset.left()-view.left())/view.width()*m.width(),
-                     m.y()+(view.bottom()-inset.bottom())/view.height()*m.height(),
-                     inset.width()/view.width()*m.width(),inset.height()/view.height()*m.height());
-        where=where.intersected(m);
+        const auto where=locateInset(page);
         if(where.isValid()){
             p.save();p.setBrush(Qt::NoBrush);p.setPen(QPen(page.paper,3.7));p.drawRect(where);
             p.setPen(QPen(page.accent,1.75));p.drawRect(where);
             if(!where.intersects(area)){
-                auto closest=[](QRectF r,QPointF c){
-                    return QPointF(std::clamp(c.x(),r.left(),r.right()),std::clamp(c.y(),r.top(),r.bottom()));
-                };
                 p.setPen(QPen(page.accent,1.15,Qt::DashLine));
-                p.drawLine(closest(where,area.center()),closest(area,where.center()));
+                p.drawLine(connector(where,area));
             }else page.warning("副图盖住了局部范围框。可移动副图或更换放大位置。");
             p.restore();
         }
@@ -477,6 +529,34 @@ QImage compose(Page& page,const Layout& o){
     if(o.grayscale)result=result.convertToFormat(QImage::Format_Grayscale8).convertToFormat(QImage::Format_RGB888);
     if(result.isNull())problem("绘制地图失败，请检查内存或减小分辨率。");
     return result;
+}
+// Translate only colour attributes in the SVG generated here. In particular,
+// never rewrite a place name or an image data URI that happens to contain a
+// colour code. Raster samples are converted before the paint engine embeds them.
+void graySvg(QIODevice& src,QIODevice& dst){
+    if(!src.seek(0))problem("无法读取 SVG 草图。");
+    QXmlStreamReader xml(&src);QXmlStreamWriter out(&dst);
+    while(!xml.atEnd()){
+        xml.readNext();
+        if(xml.hasError())break;
+        if(!xml.isStartElement()){out.writeCurrentToken(xml);continue;}
+        out.writeStartElement(xml.qualifiedName().toString());
+        for(const auto& ns:xml.namespaceDeclarations())
+            out.writeNamespace(ns.namespaceUri().toString(),ns.prefix().toString());
+        for(const auto& attribute:xml.attributes()){
+            auto name=attribute.qualifiedName().toString();
+            auto value=attribute.value().toString();
+            if(name=="fill"||name=="stroke"||name=="stop-color"||name=="color"){
+                auto c=QColor::fromString(value);
+                if(c.isValid()){
+                    const int n=qGray(c.rgb());
+                    value=QColor(n,n,n).name();
+                }
+            }
+            out.writeAttribute(name,value);
+        }
+    }
+    if(xml.hasError()||out.hasError())problem("无法生成灰度 SVG。请检查地图文字或磁盘空间。");
 }
 void world(const QString& path,const Page& page,const QString& crs) {
     const auto& r=page.drawn.view;
@@ -530,7 +610,7 @@ QStringList writeLayout(const Project& scene,const Layout& opt,const QString& ta
     if(opt.plain&&scene.crs.isEmpty())problem("请先定义地图坐标系，再导出带地理定位的地图。");
     NewDataset output(target);
     auto px=outputPixels(opt);
-    auto page=prepare(scene,opt,std::max(px.width(),px.height()),nullptr,suffix=="pdf");
+    auto page=prepare(scene,opt,std::max(px.width(),px.height()),nullptr,suffix=="pdf"||suffix=="svg");
     progress(.8,"写入地图文件");
     if(suffix=="pdf"||suffix=="svg"){
         QFile device(output.path());
@@ -549,16 +629,19 @@ QStringList writeLayout(const Project& scene,const Layout& opt,const QString& ta
             paintPage(pen,page,opt,{pdf.width(),pdf.height()});
             if(!pen.end())problem("PDF 渲染失败。");
         }else{
-            // The map frame is embedded once. Page text and furniture stay
-            // editable in illustration tools, even without the source data.
-            QSvgGenerator svg;svg.setOutputDevice(&device);svg.setSize(page.pixels);
-            svg.setViewBox(QRect(QPoint(),page.pixels));svg.setResolution(opt.dpi);
-            svg.setTitle(opt.title);svg.setDescription("MYGIS · 排版元素与内嵌地图");
+            // SVG 1.1 honours painter clipping at frame boundaries. Raster
+            // layers are embedded, paths and layout text stay individually editable.
+            QTemporaryFile temp(output.path()+".XXXXXX");
+            if(opt.grayscale&&!temp.open())problem("无法创建灰度 SVG 草图。");
+            QSvgGenerator svg(QSvgGenerator::SvgVersion::Svg11);
+            svg.setOutputDevice(opt.grayscale?static_cast<QIODevice*>(&temp):&device);
+            svg.setSize(page.pixels);svg.setViewBox(QRect(QPoint(),page.pixels));svg.setResolution(opt.dpi);
+            svg.setTitle(opt.title);svg.setDescription("MYGIS · 地图矢量、排版文字与内嵌栅格");
             QPainter pen(&svg);
             if(!pen.isActive())problem("SVG 画布初始化失败。");
-            if(opt.grayscale)pen.drawImage(QPoint{},compose(page,opt));
-            else paintPage(pen,page,opt,page.pixels);
+            paintPage(pen,page,opt,page.pixels);
             if(!pen.end())problem("SVG 渲染失败。");
+            if(opt.grayscale)graySvg(temp,device);
         }
         if(!device.flush()||device.error()!=QFile::NoError)problem("排版文件写入失败。");
         device.close();

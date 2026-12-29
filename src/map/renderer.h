@@ -29,6 +29,9 @@ struct RenderOptions {
     QColor background=QColor("#f3f4ee");
     bool selections=true;
     bool labels=true;
+    QVector<QRectF> reserved; // layout overlays in output pixels
+    bool grayRaster=false;
+    double paperWidthMM=0; // physical width of the map frame for scale-dependent labels
 };
 QRectF fitBounds(const QRectF& bounds,const QSize& size,double padding=0);
 QRectF allBounds(const Project& p);

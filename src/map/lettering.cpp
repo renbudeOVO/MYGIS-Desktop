@@ -95,13 +95,14 @@ void queueLabel(QVector<Label>& queue,const Feature& feature,const Symbol& s,con
     }
     queue.append({std::move(text),c,rect,&s,opacity,angle,dim==0,font});
 }
-int drawLabels(QPainter& p,QVector<Label>& labels,double scale,QSize size){
+int drawLabels(QPainter& p,QVector<Label>& labels,double scale,QSize size,const QVector<QRectF>& reserved){
     Occupied grid(scale);
     std::reverse(labels.begin(),labels.end());
     std::stable_sort(labels.begin(),labels.end(),[](const Label& a,const Label& b){
         return a.symbol->lettering.priority>b.symbol->lettering.priority;
     });
     const auto viewport=QRectF(QPointF{},size);
+    for(const auto& obstacle:reserved)if(const auto box=obstacle.intersected(viewport);!box.isEmpty())grid.take(box,false);
     int placed=0,seen=0;
     for(const auto& label:std::as_const(labels)){
         if(++seen%128==0)progress();
@@ -115,9 +116,10 @@ int drawLabels(QPainter& p,QVector<Label>& labels,double scale,QSize size){
         const double top=(label.point&&style.marker=="pin")?dy+2*style.pointSize*scale:dy;
         const QPointF locations[]={{},{dx,0},{-dx,0},{0,-top},{0,dy}};
         auto index=t.anchor=="right"?1:t.anchor=="left"?2:t.anchor=="top"?3:t.anchor=="bottom"?4:0;
-        const bool movable=label.point&&t.anchor=="auto"&&style.pointSize>0;
+        const bool movable=label.point&&t.anchor=="auto";
+        const int first=movable?(style.pointSize>0?1:0):index;
         const double padding=(t.haloWidth+1.5)*scale;
-        for(int i=movable?1:index;i<=(movable?4:index);++i){
+        for(int i=first;i<=(movable?4:index);++i){
             const auto center=label.anchor+locations[i]+QPointF(t.dx*scale,t.dy*scale);
             auto bounds=screen.adjusted(-padding,-padding,padding,padding);
             bounds.moveCenter(center);

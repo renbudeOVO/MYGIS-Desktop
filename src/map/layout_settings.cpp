@@ -1,3 +1,4 @@
+#include <QCryptographicHash>
 #include "map/layout.h"
 #include "core/context.h"
 #include <QJsonArray>
@@ -261,6 +262,7 @@ QVector<LegendRow> layoutRows(const Project& scene){
     QVector<LegendRow> rows;
     for(const auto& l:scene.layers){
         progress();int i=0;
+        QSet<QString> used;
         for(auto item:layerLegend(l)){
             QString key=l.id.toString(QUuid::WithoutBraces)+"/";
             if(item.kind==-1)key+="header";
@@ -268,10 +270,15 @@ QVector<LegendRow> layoutRows(const Project& scene){
             else if(item.classIndex==-3){key+="symbol";item.count=int(l.data.features.size());}
             else{
                 key+=QString::number(l.symbol.classifyField)+"/"+l.symbol.scheme+"/";
-                if(l.symbol.scheme=="category"&&item.classIndex>=0)key+="key-"+l.symbol.categories.value(item.classIndex).left(170);
+                if(l.symbol.scheme=="category"&&item.classIndex>=0){
+                    auto value=l.symbol.categories.value(item.classIndex);
+                    if(value.size()<=170)key+="key-"+value;
+                    else key+="long-"+QString::fromLatin1(QCryptographicHash::hash(value.toUtf8(),QCryptographicHash::Sha256).toHex());
+                }
                 else key+="index-"+QString::number(item.classIndex);
             }
-            ++i;
+            if(used.contains(key))key=l.id.toString(QUuid::WithoutBraces)+"/repeated-"+QString::number(i);
+            used.insert(key);++i;
             rows<<LegendRow{key,l.id,std::move(item)};
         }
     }

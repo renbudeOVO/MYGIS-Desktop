@@ -15,7 +15,7 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
     o.annotation="三条线路连接沿江街区、校园与住宅。站点位置仅供软件练习。";
     o.dpi=150;o.ratio=true;o.northStyle=1;o.coordinates=true;o.grid=2;
     o.positions["title"]={46,15,860,50};
-    o.positions["note"]={921,665,236,116};
+    o.positions["note"]={914,430,246,108};
     o.fonts["title"]={"Microsoft YaHei UI",31,QColor("#193e43"),0,true,false};
     o.inset=true;o.insetCenter={.47,.41};o.insetZoom=2.5;
     o.notes={{"text-1","公交换乘与路网"}};o.positions["text-1"]={924,29,233,35};
@@ -27,6 +27,13 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
                               it.layer==p.layers.at(0).id)o.legendHidden<<it.key;
     auto sorted=arrangeLegend(raw,o);CHECK(sorted.size()<raw.size());
     CHECK(sorted.first().entry.text=="公交站点"&&sorted.first().key==raw[1].key);
+    auto longKeys=p;
+    auto& symbol=longKeys.layers[2].symbol;
+    CHECK(symbol.scheme=="category"&&symbol.categories.size()>=3);
+    QString stem(185,QChar(0x4e2d));
+    symbol.categories[0]=stem+" A";symbol.categories[1]=stem+" B";symbol.categories[2]=stem+" B";
+    const auto many=layoutRows(longKeys);
+    CHECK(arrangeLegend(many,Layout{}).size()==many.size());
     auto saved=layoutJson(o);auto again=readLayout(saved);
     CHECK(layoutJson(again)==saved);
     auto project=p;project.printLayout=saved;
@@ -37,10 +44,24 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
     auto result=layoutSample(p,o,1200,&cache);
     CHECK(result.mapView.isValid()&&result.denominator>10000&&result.rows.size()==raw.size());
     CHECK(result.image==layoutSample(p,o,1200,&cache).image);
+    auto masked=o;masked.inset=false;masked.legend=false;masked.north=false;masked.scale=false;
+    masked.coordinates=false;masked.annotation.clear();masked.notes.clear();
+    masked.positions["map"]={40,115,850,620};masked.whole=true;
+    auto visible=layoutSample(p,masked,1200,&cache);auto firstCache=cache.primaryKey;
+    CHECK(cache.primary.labelCount>2);
+    masked.notes={{"text-2","挡住所有标注"}};masked.positions["text-2"]=masked.positions["map"];
+    layoutSample(p,masked,1200,&cache);CHECK(cache.primaryKey!=firstCache&&cache.primary.labelCount==0);
+    auto gated=p;
+    for(auto& layer:gated.layers)if(!layer.raster)
+        layer.symbol.lettering.minDenominator=visible.denominator*.90;
+    LayoutCache sizes;masked.notes.clear();
+    layoutSample(gated,masked,1200,&sizes);CHECK(sizes.primary.labelCount>2);
+    masked.paper="a3";layoutSample(gated,masked,1200,&sizes);CHECK(sizes.primary.labelCount==0);
     if(!result.warnings.isEmpty())fprintf(stdout,"page warnings: %s\n",qPrintable(result.warnings.join(" / ")));
     auto svg=tmp.filePath("可编辑.svg");writeLayout(p,o,svg);
-    auto bytes=read(svg);CHECK(bytes.contains("<svg")&&bytes.contains("<image")&&bytes.contains("<text"));
+    auto bytes=read(svg);CHECK(bytes.contains("<svg")&&bytes.contains("<path")&&bytes.contains("<text"));
     QXmlStreamReader xml(bytes);while(!xml.atEnd())xml.readNext();CHECK(!xml.hasError());
+    CHECK(bytes.contains("clip-path")&&!bytes.contains("<image")&&bytes.count("<path")>500);
     if(!images.isEmpty()){
         CHECK(result.image.save(images+"/custom.png"));
         writeLayout(p,o,images+"/custom.pdf");
@@ -50,6 +71,24 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
     CHECK(!layoutSample(p,o,960,&cache).warnings.isEmpty());o=copy;
     o.grayscale=true;
     auto gray=layoutPreview(p,o,880);CHECK(gray.isGrayscale());
+    auto mono=o;mono.title="车站 A & B <两岸> #99abcd";
+    mono.insetMap=mapAt(p,1).mapId;mono.matchExtent=true;mono.dpi=96;
+    auto graySvg=tmp.filePath("灰度图.svg");writeLayout(p,mono,graySvg);
+    auto grayData=read(graySvg);
+    CHECK(grayData.contains("<image")&&grayData.contains("<text")&&grayData.contains("#99abcd"));
+    QXmlStreamReader parser(grayData);bool foundTitle=false;
+    while(!parser.atEnd()){
+        parser.readNext();if(!parser.isStartElement())continue;
+        if(parser.name()==QStringLiteral("title"))foundTitle=parser.readElementText()==mono.title;
+        for(auto attribute:parser.attributes()){
+            auto name=attribute.name().toString();
+            if(name!="fill"&&name!="stroke"&&name!="stop-color")continue;
+            auto color=QColor::fromString(attribute.value());
+            CHECK(!color.isValid()||color.red()==color.green()&&color.blue()==color.green());
+        }
+    }
+    CHECK(!parser.hasError()&&foundTitle);
+    if(!images.isEmpty())CHECK(QFile::copy(graySvg,images+"/gray.svg"));
     setPreset(o,"compare");o.grayscale=false;o.notes.clear();o.theme=1;
     o.insetMap=mapAt(p,1).mapId;o.matchExtent=true;o.insetTitle="同一区域的地形与河流";
     o.title="青屿湾公交与地形";o.subtitle="公共交通网络与自然地貌对照";o.paper="a3";

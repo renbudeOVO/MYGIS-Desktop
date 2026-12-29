@@ -152,7 +152,9 @@ static Frame drawScene(const Project& project,const RenderOptions& opt,const Dis
     painter.setRenderHint(QPainter::Antialiasing,true);
     try { frame.metersPerPixel=metersPerUnit(project.crs,frame.view.center())/tx.m11(); }
     catch(const std::exception&) {frame.metersPerPixel=0;}
-    const double denominator=frame.metersPerPixel*opt.scale*96./.0254;
+    const double denominator=opt.paperWidthMM>0?
+        frame.metersPerPixel*opt.size.width()*1000./opt.paperWidthMM:
+        frame.metersPerPixel*opt.scale*96./.0254;
     QVector<Label> labels;
     for(auto it=project.layers.crbegin();it!=project.layers.crend();++it) {
         progress();
@@ -161,7 +163,18 @@ static Frame drawScene(const Project& project,const RenderOptions& opt,const Dis
         painter.setOpacity(l.opacity);
         try {
             if (l.raster) {
-                const auto image=renderRaster(l.image,l.rasterStyle,project.crs,frame.view,opt.size);
+                auto image=renderRaster(l.image,l.rasterStyle,project.crs,frame.view,opt.size);
+                if(opt.grayRaster){
+                    image=image.convertToFormat(QImage::Format_ARGB32);
+                    if(image.isNull())problem("无法为灰度影像分配内存。");
+                    for(int y=0;y<image.height();++y){
+                        if(y%256==0)progress();
+                        auto* scan=reinterpret_cast<QRgb*>(image.scanLine(y));
+                        for(int x=0;x<image.width();++x){
+                            const int n=qGray(scan[x]);scan[x]=qRgba(n,n,n,qAlpha(scan[x]));
+                        }
+                    }
+                }
                 painter.drawImage(0,0,image);
                 // A later opaque image hides earlier labels. A transparent NoData pixel does not.
                 for(auto& label:labels) {
@@ -205,7 +218,7 @@ static Frame drawScene(const Project& project,const RenderOptions& opt,const Dis
                 drawFeature(painter,*g,tx,l.symbol,l.symbol.color,true,opt.scale);
         }
     }
-    if(opt.labels)frame.labelCount=drawLabels(painter,labels,opt.scale,opt.size);
+    if(opt.labels)frame.labelCount=drawLabels(painter,labels,opt.scale,opt.size,opt.reserved);
     if(!target)painter.end();
     frame.trueNorth=northAngle(project.crs,frame.view.center());
     return frame;

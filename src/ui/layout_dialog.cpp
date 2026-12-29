@@ -535,8 +535,7 @@ class Editor final:public QDialog{
         if(!layout){tabs->setCurrentIndex(0);stopModes();}
         if(opt.plain)note->setText(scene.crs.isEmpty()?"没有坐标系，无法导出。请先指定坐标系。":
             "仅输出地图画面，带空间参考。影像为 RGB 显示结果。保留原始像元请用「栅格格式转换」。");
-        else if(opt.format=="svg")note->setText(opt.grayscale?"灰度 SVG 以整页图像写入。需要编辑排版请取消灰度。":
-            "标题、图例和注记可在矢量绘图软件中编辑，地图内容以内嵌图片保存。");
+        else if(opt.format=="svg")note->setText("矢量保留为图形，地名转为轮廓，标题和图例文字可编辑。栅格以图片嵌入，数据量大时建议选 PDF。");
         else if(opt.format=="pdf")note->setText("矢量图层与文字保留轮廓。DPI 影响栅格底图与插图的清晰度。");
         else note->setText("导出整页图片。需要空间坐标时，请在上方选择纯地图格式。");
         columns->setCurrentIndex(opt.columns);legendSize->setValue(opt.legendSize);
