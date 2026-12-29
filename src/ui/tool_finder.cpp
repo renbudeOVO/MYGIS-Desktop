@@ -31,7 +31,7 @@ const QVector<ToolCategory>& toolCategories() {
         {"terrain","高程与地形","立体地形、坡度、等高线、插值","mountain","#9e6530",
          {"@relief","profile","hillshade","slope","aspect","contours","TRI","TPI","roughness","idw"}},
         {"design","地图设计与交付","图层、标注、图例、出图与打包","palette","#9c5063",
-         {"@style","@layout","@export","@multiExport","@pack","@newMap","@copyMap","@newGroup","@autoGroup","@history","@sample"}}
+         {"@mapPalette","@style","@layout","@export","@multiExport","@pack","@newMap","@copyMap","@newGroup","@autoGroup","@history","@sample"}}
     };
     return groups;
 }
@@ -64,6 +64,7 @@ const QVector<TaskPath>& taskPaths() {
         {"design","做一张能打印的地图","配色、文字、图例与 PDF","palette","#985775",
          "先在地图中调好可见图层和显示范围。需要多套配色时，先复制地图，在副本中试色。",
          {{"@copyMap","在同一工程中保留一份独立副本，原图不受后续样式调整影响。"},
+          {"@mapPalette","选一套地图配色。可以先试灰度预览，或把新配色用在副本上。"},
           {"@style","选中要表达的图层，调整色带、标注内容和字号。底图可降低不透明度。"},
           {"@layout","选择纸张和主题，编辑标题、图例与比例尺，预览后导出 PDF 或图片。"}}},
         {"terrain","把高程变成立体地形","旋转山体、看坡度与剖面","mountain","#8c702e",
@@ -122,7 +123,8 @@ const QVector<Intent>& intents() {
         {{"多大|几亩|测面积|多少亩|量地|量面积|几公顷|有多大"},{"@area","geometry"},"在地图上勾画，双击完成，可切换亩或公顷。"},
         {{"距离有多远|两点距离|量距离|测距|直线多远|量长度"},{"@distance","nearest"},"沿地图单击测距，双击结束。"},
         {{"图例|出图|打印|出版|导图|排版|制图|指北针|比例尺|地图导出|保存图片|导出图片|pdf|海报"},{"@layout","@style"},"制图页可以编辑图例、比例尺与指北针，输出 PDF 或图片。"},
-        {{"改颜色|好看|改色|调色|配色|标注|注记|调字体|透明|色带|标签|上色|颜色|显示名字"},{"@style","@layout"},"选中左侧图层设置颜色与文字，再到制图页排版。"},
+        {{"美化|好看|整图|主题|底色|背景|暗色|黑白|调色|配色|换个风格"},{"@mapPalette","@style","@layout"},"整图统一配色用主题，只改一个图层用图层样式。"},
+        {{"改颜色|改色|标注|注记|调字体|透明|色带|标签|上色|颜色|显示名字"},{"@style","@mapPalette","@layout"},"选中左侧图层设置颜色与文字，再到制图页排版。"},
         {{"图层太多|分组|整理图层|文件夹"},{"@newGroup","@autoGroup","@newMap"},"一张地图内用图层组，独立的制图方案可复制地图。"},
         {{"多地图|另一张图|新建地图|多个地图|地图切换"},{"@newMap","@copyMap"},"同一份工程可以包含多张独立的地图。"},
         {{"错位|对不上|偏移|重合不了|没有坐标|缺少投影"},{"@info","@assign","georef","@crs"},"先检查数据原始坐标系，未定位的图片需要配准。"},

@@ -134,3 +134,14 @@ QTreeWidget#layers {background:#fff;border:none;selection-background-color:trans
 QTreeWidget#layers::branch {background:white;image:none;border:none;}
 QTreeWidget#layers::item {border:none;background:transparent;}
 QTreeWidget#layers::item:selected,QTreeWidget#layers::item:hover {border:none;background:transparent;}
+QTabBar#studioSelector {background:#fff; border:0;}
+QTabBar#studioSelector::tab {padding:9px 11px; color:#58727d; border-bottom:2px solid #e3eaea; background:#fff;}
+QTabBar#studioSelector::tab:selected {color:#05766b; border-bottom:2px solid #118d7f; font-weight:600;}
+QTabBar#studioSelector::tab:hover {background:#f0f8f6; color:#087669;}
+QTabWidget#styleTabs::pane {border:0; background:white;}
+QTabWidget#styleTabs::tab-bar {alignment:left;}
+QTableWidget#classLegend {border:1px solid #e4eceb; alternate-background-color:#f5f9f8;}
+QPushButton#themeColor {padding:5px 4px; font-size:12px;}
+QFrame#mapStrip QToolButton,QWidget#mapStrip QToolButton,
+QToolButton#layerGroups,QToolButton#mapPaletteButton {padding:2px 4px; min-height:16px;}
+QTabWidget#themeTabs::pane {border:0; background:#fff;}

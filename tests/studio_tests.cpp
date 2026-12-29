@@ -3,6 +3,13 @@
 #include "core/maps.h"
 #include "core/project.h"
 #include "map/relief.h"
+#include "map/lettering.h"
+#include "map/cartography.h"
+#include <QJsonDocument>
+#include "ui/map_preview.h"
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QSpinBox>
 #include "ui/catalog.h"
 #include "ui/dialogs.h"
 #include "ui/layers.h"
@@ -75,7 +82,7 @@ void verifyTools(){
     for(const auto& path:taskPaths())for(const auto& step:path.steps)
         CHECK(ids.contains(step.id)&&!step.instruction.isEmpty());
     const QList<QPair<QString,QString>> requests={
-        {"给河流周围画500米的圈","buffer"},{"把县界外的路切掉","clip"},{"Excel 坐标变点","@import"},
+        {"给河流周围画500米的圈","buffer"},{"我想美化地图","@mapPalette"},{"把县界外的路切掉","clip"},{"Excel 坐标变点","@import"},
         {"统计各区有多少学校","count"},{"高程哪里陡","slope"},{"栅格如何转换投影","rproject"},
         {"把山变成立体地形","@relief"},{"找附近的医院","nearby"},{"计算植被指数","ndvi"}};
     for(const auto& [query,expected]:requests){
@@ -120,6 +127,96 @@ void terrain(QWidget* w,Project& p,bool add){
     CHECK(p.relief["vertical"].toDouble()==3.25);
     CHECK(p.layers.last().rasterStyle.mode=="relief");
     CHECK(layerTree(p).last().group.isNull());
+}
+void waitMapPreview(QDialog* d){
+    QTest::qWait(190);auto* preview=child<MapPreview>(d);
+    CHECK(QTest::qWaitFor([&]{return preview->idle();},14000));
+}
+void styleTest(QWidget* host,const Project& p){
+    auto points=p.layers.at(1);
+    inside([](QDialog* d){
+        auto* tabs=child<QTabWidget>(d,"styleTabs");
+        choose(child<QComboBox>(d,"markerShape"),"diamond");child<QDoubleSpinBox>(d,"symbolRadius")->setValue(6);
+        waitMapPreview(d);shot(d,"symbols");
+        tabs->setCurrentIndex(1);
+        choose(child<QComboBox>(d,"labelField"),0);choose(child<QComboBox>(d,"labelPosition"),"top");
+        child<QDoubleSpinBox>(d,"labelSize")->setValue(14.5);
+        child<QSpinBox>(d,"labelPriority")->setValue(8);
+        child<QDoubleSpinBox>(d,"labelDx")->setValue(2.5);
+        child<QLineEdit>(d,"labelSuffix")->setText("站");
+        waitMapPreview(d);shot(d,"labels");named(d,"应用样式")->click();
+    });
+    CHECK(editStyle(host,points,&p)&&problemSeen.isEmpty());
+    CHECK(points.symbol.marker=="diamond"&&points.symbol.pointSize==6);
+    auto& t=points.symbol.lettering;
+    CHECK(t.size==14.5&&t.priority==8&&t.dx==2.5&&t.anchor=="top"&&t.suffix=="站");
+    auto fresh=p.layers.at(1);applyStyle(fresh,styleJson(points));
+    for(auto key:styleJson(points).keys())if(styleJson(points)[key]!=styleJson(fresh)[key])
+        fprintf(stderr,"Style roundtrip differs for %s\n",qPrintable(key));
+    CHECK(styleJson(fresh)==styleJson(points));
+    CHECK(labelText(fresh.symbol,points.data.features.first()).endsWith("站"));
+    auto routes=p.layers.at(2);
+    inside([](QDialog* d){
+        child<QDoubleSpinBox>(d,"lineCasing")->setValue(1.25);
+        child<QDoubleSpinBox>(d,"lineOffset")->setValue(1.5);
+        auto* tabs=child<QTabWidget>(d,"styleTabs");tabs->setCurrentIndex(1);
+        choose(child<QComboBox>(d,"labelField"),0);choose(child<QComboBox>(d,"labelPosition"),"along");
+        tabs->setCurrentIndex(2);waitMapPreview(d);
+        auto* table=child<QTableWidget>(d,"classLegend");
+        CHECK(table->isVisible()&&table->rowCount()==3);
+        table->item(0,1)->setText("滨江线 · 首末站");
+        waitMapPreview(d);shot(d,"class-colors");named(d,"应用样式")->click();
+    });
+    CHECK(editStyle(host,routes,&p)&&problemSeen.isEmpty());
+    CHECK(routes.symbol.casing==1.25&&routes.symbol.lineOffset==1.5&&routes.symbol.lettering.anchor=="along");
+    CHECK(legendCaption(routes,0)=="滨江线 · 首末站");
+    auto demo=p;demo.layers[1]=points;demo.layers[2]=routes;
+    auto frame=render(demo,{{920,680},1,p.background,false,true});
+    CHECK(frame.errors.isEmpty()&&frame.labelCount>5);
+    if(!folder.isEmpty())CHECK(frame.image.save(folder+"/styled.png"));
+    auto dem=p.layers.last();
+    inside([](QDialog* d){
+        choose(child<QComboBox>(d,"rasterMode"),"relief");choose(child<QComboBox>(d,"rasterRamp"),"clay");
+        waitMapPreview(d);shot(d,"shading-style");named(d,"应用样式")->click();
+    });
+    CHECK(editStyle(host,dem,&p)&&problemSeen.isEmpty());CHECK(dem.rasterStyle.mode=="relief");
+}
+void paletteTest(QWidget* parent,const Project& input,const QString& file){
+    auto p=input;
+    auto origStyle=styleJson(input.layers.at(4));
+    auto theme=mapThemes().at(3);
+    auto before=input.mapId;
+    for(const auto& t:mapThemes()){
+        auto sample=input;
+        applyTheme(sample,t,{});
+        CHECK(sample.background==t.paper);
+        CHECK(sample.layers.at(4).symbol.color==t.water);
+        CHECK(sample.layers.at(2).symbol.palette.size()==3);
+        CHECK(sample.layers.at(12).rasterStyle.mode==input.layers.at(12).rasterStyle.mode);
+        CHECK(styleJson(sample.layers.at(1)).contains("typeStyle"));
+        auto view=render(sample,{{800,570},1,sample.background,false,true});
+        CHECK(view.errors.isEmpty()&&view.labelCount>6);
+        if(!folder.isEmpty())CHECK(view.image.save(folder+"/theme-"+t.id+".png"));
+    }
+    inside([&](QDialog* d){
+        child<QAbstractButton>(d,"theme-dusk")->click();
+        waitMapPreview(d);shot(d,"palette");
+        auto* tabs=child<QTabWidget>(d,"themeTabs");tabs->setCurrentIndex(1);
+        auto* box=child<QComboBox>(d,"role-"+p.layers.at(4).id.toString(QUuid::WithoutBraces));
+        choose(box,"keep");waitMapPreview(d);shot(d,"roles");
+        named(d,"应用到副本")->click();
+    });
+    CHECK(mapPaletteDialog(parent,p)&&problemSeen.isEmpty());
+    CHECK(p.mapCount()==3&&p.mapId!=before&&p.background==theme.paper);
+    CHECK(styleJson(p.layers.at(4))==origStyle&&styleJson(mapAt(p,0).layers.at(4))==origStyle);
+    CHECK(p.colorPlan["id"]==theme.id);
+    saveProject(p,file);auto again=readProject(file);
+    CHECK(again.colorPlan==p.colorPlan&&again.background==p.background);
+    CHECK(mapAt(p,0).background==input.background&&mapAt(p,0).mapId==before);
+    inside([](QDialog* d){
+        CHECK(child<QAbstractButton>(d,"theme-dusk")->isChecked());d->reject();
+    });
+    CHECK(!mapPaletteDialog(parent,again)&&problemSeen.isEmpty());
 }
 void windowTest(const QString& file){
     MainWindow w;w.resize(1366,768);w.show();w.start({file},false);
@@ -171,6 +268,8 @@ void run(QApplication& app){
     saveProject(p,file);
     windowTest(file);
     QWidget host;host.show();
+    styleTest(&host,p);
+    paletteTest(&host,p,tmp.filePath("调色.mygis"));
     terrain(&host,p,true);
     auto second=tmp.filePath("地形视图.mygis");saveProject(p,second);
     auto again=readProject(second);CHECK(again.relief==p.relief);

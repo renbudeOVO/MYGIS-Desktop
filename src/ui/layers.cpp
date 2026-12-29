@@ -1,4 +1,5 @@
 #include "ui/layers.h"
+#include "map/symbols.h"
 #include "ui/widgets.h"
 #include "core/project.h"
 #include "core/geo.h"
@@ -19,7 +20,7 @@
 
 namespace mygis {
 namespace {
-enum Role {Id=Qt::UserRole+1, IsGroup, Visible, Kind, Color, Summary, ParentEnabled, Palette, Current, Tags};
+enum Role {Id=Qt::UserRole+1, IsGroup, Visible, Kind, Color, Summary, ParentEnabled, Palette, Current, Tags, Swatch};
 QUuid key(QTreeWidgetItem* item){return item?item->data(0,Id).toUuid():QUuid{};}
 bool group(QTreeWidgetItem* item){return item&&item->data(0,IsGroup).toBool();}
 void checkbox(QPainter& p,int x,int y,bool checked,bool subdued) {
@@ -81,12 +82,8 @@ public:
                 int a=18*i/n,b=18*(i+1)/n;
                 p.fillRect(32+a,m-6,b-a,12,colors.at(n==1?0:i*(colors.size()-1)/(n-1)));
             }
-        } else if(shape=="point"){
-            p.drawEllipse(QPoint(41,m),5,5);
-            p.setPen(Qt::white);p.setBrush(Qt::NoBrush);p.drawEllipse(QPoint(41,m),4,4);
-        }else if(shape=="line"){
-            p.setPen(QPen(ink,2.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-            p.drawPolyline(QPolygonF{{32.,m+4.},{37.,m-3.},{44.,m+2.},{50.,m-5.}});
+        }else if(shape=="point"||shape=="line"){
+            paintKey(p,QRectF(31,m-7,20,14),shape=="line"?2:1,idx.data(Swatch).value<Symbol>(),ink);
         }else if(shape=="raster"){
             for(int y=0;y<3;++y)for(int x=0;x<3;++x){
                 static const QColor palette[]={"#47889b","#78a694","#dcb876","#90be8c","#598767","#517c8a"};
@@ -96,8 +93,7 @@ public:
             ft.setPixelSize(14);ft.setBold(true);p.setFont(ft);
             p.drawText(QRect(30,0,22,h),Qt::AlignCenter,"T");
         }else{
-            auto fill=ink;fill.setAlphaF(.45f);p.setBrush(fill);p.setPen(QPen(ink.darker(110),1.3));
-            p.drawPolygon(QPolygonF{{33.,m-4.},{45.,m-7.},{49.,m+4.},{38.,m+7.},{33.,m+3.}});
+            paintKey(p,QRectF(31,m-7,20,14),0,idx.data(Swatch).value<Symbol>(),ink);
         }
         const auto info=idx.data(Summary).toString();
         ft.setPixelSize(11);ft.setWeight(QFont::Normal);p.setFont(ft);
@@ -334,6 +330,7 @@ void LayersPane::refresh() {
                 (l.symbol.pointSize==0&&l.symbol.labelField>=0?"label":"point"):
                 (kind==wkbLineString||kind==wkbMultiLineString)?"line":"area";
             item->setData(0,Kind,shape);
+            if(!l.raster)item->setData(0,Swatch,QVariant::fromValue(l.symbol));
             const QString summary=layerSummary(l);
             item->setData(0,Tags,l.name+" "+summary+" "+(l.raster?"栅格 影像 "+l.image.driver:QString("矢量")));
             const QString n=l.raster?QString("%1 波段").arg(l.image.bands):

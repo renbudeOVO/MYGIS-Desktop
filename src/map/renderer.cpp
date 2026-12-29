@@ -1,4 +1,6 @@
 #include "map/renderer.h"
+#include "map/lettering.h"
+#include "map/symbols.h"
 #include <ogr_api.h>
 #include "core/geo.h"
 #include "core/context.h"
@@ -40,7 +42,8 @@ void drawFeature(QPainter& p,const OGRGeometry& g,const QTransform& tx,const Sym
     if (kind==wkbPoint) {
         const auto* point=g.toPoint();
         const auto c=tx.map(QPointF(point->getX(),point->getY()));
-        const double r=(s.pointSize+(selected?2:0))*scale;
+        if(!selected){paintPoint(p,c,s,color,scale);return;}
+        const double r=(s.pointSize+2)*scale;
         p.setPen(QPen(QColor(255,255,255,235),std::max(0.8,s.outline)*scale));
         p.setBrush(selected?active:color);
         p.drawEllipse(c,r,r);
@@ -48,6 +51,7 @@ void drawFeature(QPainter& p,const OGRGeometry& g,const QTransform& tx,const Sym
     } else if(kind==wkbLineString || kind==wkbLinearRing) {
         auto line=polyline(*g.toLineString(),tx);
         if (line.size()<2) return;
+        if(!selected){paintLine(p,line,s,color,scale);return;}
         p.setPen(pen);p.setBrush(Qt::NoBrush);p.drawPolyline(line);
     } else if (kind==wkbPolygon || kind==wkbTriangle) {
         auto* polygon=g.toPolygon();
@@ -59,7 +63,8 @@ void drawFeature(QPainter& p,const OGRGeometry& g,const QTransform& tx,const Sym
         for(int i=0;i<polygon->getNumInteriorRings();++i) {
             path.addPolygon(polyline(*polygon->getInteriorRing(i),tx));path.closeSubpath();
         }
-        QColor fill=selected ? QColor("#ff9d52"):color;
+        if(!selected){paintArea(p,path,s,color,scale);return;}
+        QColor fill("#ff9d52");
         fill.setAlphaF(float(selected?.62:std::clamp(s.fill,0.,1.)));
         p.setBrush(fill);p.setPen(pen);p.drawPath(path);
     } else if (OGR_GT_IsSubClassOf(kind,wkbGeometryCollection)) {
@@ -67,59 +72,6 @@ void drawFeature(QPainter& p,const OGRGeometry& g,const QTransform& tx,const Sym
     } else if (g.hasCurveGeometry()) {
         auto geometry=owned(g.getLinearGeometry());
         if (geometry->getGeometryType()!=g.getGeometryType()) drawFeature(p,*geometry,tx,s,color,selected,scale);
-    }
-}
-
-struct Label {
-    QPointF origin;
-    QString text;
-    QRectF bounds;
-    QPointF anchor;
-    double opacity=1;
-    bool point=false;
-};
-
-void queueLabel(QVector<Label>& queue,const Feature& feature,const Symbol& s,const QTransform& tx,
-                double scale,const QFontMetricsF& metrics,double opacity) {
-    if (s.labelField<0 || s.labelField>=feature.values.size() || queue.size()>=6000) return;
-    QString text=feature.values[s.labelField].toString().trimmed().left(60);
-    if (text.isEmpty()) return;
-    const auto box=boundsOf(feature.geom);
-    QPointF c=tx.map(QPointF((box.MinX+box.MaxX)*.5,(box.MinY+box.MaxY)*.5));
-    auto rect=metrics.boundingRect(text);
-    const bool isPoint=feature.geom->getDimension()==0;
-    auto anchorPoint=c;
-    if (isPoint) c.rx()+=s.pointSize*scale+5*scale+rect.width()/2;
-    else {
-        if (feature.geom->getDimension()==2 && (box.MaxX-box.MinX)*tx.m11()<rect.width()*.80) return;
-        Geometry anchor(OGRGeometry::FromHandle(OGR_G_PointOnSurface(OGRGeometry::ToHandle(feature.geom.get()))),
-                        OGRGeometryFactory::destroyGeometry);
-        if (present(anchor) && wkbFlatten(anchor->getGeometryType())==wkbPoint)
-            c=tx.map(QPointF(anchor->toPoint()->getX(),anchor->toPoint()->getY()));
-    }
-    auto origin=c-rect.center();rect.moveCenter(c);
-    queue.append({origin,text,rect.adjusted(-4*scale,-3*scale,4*scale,3*scale),isPoint?anchorPoint:c,opacity,isPoint});
-}
-
-void drawLabels(QPainter& p,const QVector<Label>& labels,double scale) {
-    QVector<QRectF> drawn;
-    p.setOpacity(1.);
-    p.setBrush(QColor("#33464e"));
-    p.setPen(QPen(QColor(255,255,255,232),3.2*scale,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-    for (auto it=labels.crbegin();it!=labels.crend();++it) {
-        if(it->opacity<=0 || !QRectF(p.viewport()).contains(it->anchor))continue;
-        const auto delta=it->bounds.center()-it->anchor;
-        const double offset=it->bounds.height()/2+delta.x()-it->bounds.width()/2;
-        const QPointF choices[]={{},{-delta.x()*2,0},{-delta.x(),-offset},{-delta.x(),offset}};
-        for(int i=0;i<(it->point?4:1);++i) {
-            const auto bounds=it->bounds.translated(choices[i]);
-            if(!QRectF(p.viewport()).contains(bounds))continue;
-            if(std::any_of(drawn.cbegin(),drawn.cend(),[&](const QRectF& r){return r.intersects(bounds);}))continue;
-            QPainterPath path;path.addText(it->origin+choices[i],p.font(),it->text);
-            p.setOpacity(it->opacity);
-            p.strokePath(path,p.pen());p.fillPath(path,p.brush());drawn.append(bounds);
-            break;
-        }
     }
 }
 
@@ -175,6 +127,7 @@ QColor symbolColor(const Symbol& s,const Feature& f) {
 }
 QString legendCaption(const Layer& l,int i) {
     const auto& s=l.symbol;
+    if(!s.captions.value(i).trimmed().isEmpty())return s.captions.at(i);
     if(s.scheme=="category") return s.categories.value(i);
     if(s.breaks.isEmpty()) return l.name;
     auto fmt=[](double n){return QString::number(n,'g',5);};
@@ -194,11 +147,9 @@ Frame render(const Project& project,const RenderOptions& opt,const DisplayCache&
     auto tx=toScreen(frame.view,opt.size);
     QPainter painter(&frame.image);
     painter.setRenderHint(QPainter::Antialiasing,true);
-    QFont font("Microsoft YaHei UI");
-    font.setPixelSize(std::max(10,int(std::round(12.5*opt.scale))));
-    font.setWeight(QFont::DemiBold);
-    painter.setFont(font);
-    QFontMetricsF metrics(font);
+    try { frame.metersPerPixel=metersPerUnit(project.crs,frame.view.center())/tx.m11(); }
+    catch(const std::exception&) {frame.metersPerPixel=0;}
+    const double denominator=frame.metersPerPixel*opt.scale*96./.0254;
     QVector<Label> labels;
     for(auto it=project.layers.crbegin();it!=project.layers.crend();++it) {
         progress();
@@ -219,14 +170,23 @@ Frame render(const Project& project,const RenderOptions& opt,const DisplayCache&
             }
             auto cache=display(l,project.crs,old);
             frame.cache.insert(l.id,cache);
-            const double margin=(l.symbol.pointSize+5)*opt.scale/tx.m11();
+            const auto& sym=l.symbol;
+            const auto font=labelFont(sym.lettering,opt.scale);
+            const QFontMetricsF metrics(font);
+            const bool textVisible=opt.labels&&l.opacity>0&&sym.labelField>=0&&letteringVisible(sym.lettering,denominator);
+            int remaining=std::min(10000,60000-int(labels.size()));
+            const double margin=(std::max(sym.pointSize*3,sym.outline+sym.casing+std::abs(sym.lineOffset))+5)*opt.scale/tx.m11();
             auto hits=cache->index->query(box(frame.view.adjusted(-margin,-margin,margin,margin)));
             for (int row:hits) {
                 progress();
                 const auto& f=cache->map.features.at(row);
                 if(!present(f.geom)) continue;
                 drawFeature(painter,*f.geom,tx,l.symbol,symbolColor(l.symbol,f),false,opt.scale);
-                if (opt.labels&&l.opacity>0) queueLabel(labels,f,l.symbol,tx,opt.scale,metrics,l.opacity);
+                if(textVisible&&remaining>0){
+                    auto count=labels.size();
+                    queueLabel(labels,f,sym,tx,font,metrics,l.opacity);
+                    if(count!=labels.size())--remaining;
+                }
             }
         } catch(const Cancelled&) { throw; }
           catch(const std::exception& e) {frame.errors<<l.name+" · "+QString::fromUtf8(e.what());}
@@ -242,11 +202,9 @@ Frame render(const Project& project,const RenderOptions& opt,const DisplayCache&
                 drawFeature(painter,*g,tx,l.symbol,l.symbol.color,true,opt.scale);
         }
     }
-    if(opt.labels) drawLabels(painter,labels,opt.scale);
+    if(opt.labels)frame.labelCount=drawLabels(painter,labels,opt.scale);
     painter.end();
     frame.trueNorth=northAngle(project.crs,frame.view.center());
-    try { frame.metersPerPixel=metersPerUnit(project.crs,frame.view.center())/tx.m11(); }
-    catch(const std::exception&) {frame.metersPerPixel=0;}
     return frame;
 }
 

@@ -25,6 +25,9 @@ QWidget* MainWindow::mapPanel() {
     auto* plus=tool("plus",{},"新建地图 · 同一工程里可同时保存多张地图");
     plus->setObjectName("newMapButton");plus->setFixedSize(28,28);bar->addWidget(plus);
     bar->addStretch(1);
+    auto* colors=tool("palette",{},"整图配色 · 统一道路、水系、文字与建筑样式");
+    colors->setObjectName("mapPaletteButton");colors->setFixedSize(32,28);bar->addWidget(colors);
+    connect(colors,&QToolButton::clicked,this,[this]{command("mapPalette");});
     auto* relief=tool("cube","立体地形","从高程栅格打开立体地形");
     relief->setObjectName("reliefButton");relief->setFixedHeight(28);
     relief->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);bar->addWidget(relief);
@@ -81,6 +84,14 @@ void MainWindow::changeMap(int index) {
     hint(QString("%1  ·  %2 个图层   双击地图标签改名，右键查看更多操作").arg(project.mapName).arg(project.layers.size()));
 }
 bool MainWindow::mapCommand(const QString& action) {
+    if(action=="mapPalette"){
+        auto next=project;
+        if(mapPaletteDialog(this,next)){
+            const auto copy=next.mapCount()>project.mapCount();
+            commit(std::move(next),copy?"制作配色副本":"调整整图配色",-1,copy);
+        }
+        return true;
+    }
     if(action=="relief"){
         if(std::none_of(project.layers.cbegin(),project.layers.cend(),[](const Layer& l){return l.raster;})){
             if(confirm(this,"需要高程栅格","请添加一份有坐标的高程栅格，例如 DEM.tif。也可打开练习地图试用立体地形。","添加数据"))

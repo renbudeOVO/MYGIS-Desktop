@@ -21,6 +21,7 @@ struct Frame {
     DisplayCache cache;
     double metersPerPixel=0;
     std::optional<double> trueNorth;
+    int labelCount=0;
 };
 struct RenderOptions {
     QSize size;

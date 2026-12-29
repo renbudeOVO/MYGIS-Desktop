@@ -75,7 +75,7 @@ QVector<QColor> colorsFor(int scheme,int count,bool reverse) {
     return colors;
 }
 void classify(Symbol& s,const VectorData& data,int field,const QString& method,int classes,int palette,bool reverse) {
-    s.categories.clear();s.breaks.clear();s.palette.clear();
+    s.categories.clear();s.breaks.clear();s.palette.clear();s.captions.clear();
     s.classifyField=-1;s.scheme.clear();
     if(method.isEmpty())return;
     if(field<0 || field>=data.fields.size())problem("请选择分类字段。");

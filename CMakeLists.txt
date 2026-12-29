@@ -58,6 +58,9 @@ add_library(mygis_core STATIC
   src/analysis/operation.cpp
   src/core/demo.cpp
   src/map/renderer.cpp
+  src/map/symbols.cpp
+  src/map/cartography.cpp
+  src/map/lettering.cpp
   src/core/project.cpp
   src/analysis/bridge.cpp
   src/analysis/raster_jobs.cpp
@@ -92,6 +95,8 @@ add_library(mygis_ui STATIC
   src/ui/batch.cpp
   src/ui/details.cpp
   src/ui/style.cpp
+  src/ui/map_preview.cpp
+  src/ui/palette_dialog.cpp
   src/ui/window_process.cpp
   src/ui/window_edit.cpp
   src/ui/window_io.cpp

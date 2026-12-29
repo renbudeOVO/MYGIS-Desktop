@@ -391,7 +391,7 @@ public:
         auto* area=column(nullptr,0,0);
         view=new TerrainView;area->addWidget(view,1);
         auto* tips=panel();auto* tools=row(tips,8,6);
-        auto* reset=tool("extent","复位","恢复初始视角");reset->setObjectName("terrainReset");
+        auto* reset=tool("zoom","复位","恢复初始视角");reset->setObjectName("terrainReset");
         tools->addWidget(reset);
         tools->addStretch();tools->addWidget(text("左键旋转   /   右键平移   /   滚轮缩放","muted"));
         area->addWidget(tips);body->addLayout(area,1);body->addWidget(divider(true));

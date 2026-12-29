@@ -167,7 +167,7 @@ void MainWindow::info() {if(active())layerInfo(this,*active());}
 void MainWindow::style() {
     if(!active())return;
     auto layer=*active();
-    if(editStyle(this,layer))changeLayer("编辑图层样式",[&](Layer& l){
+    if(editStyle(this,layer,&project))changeLayer("编辑图层样式",[&](Layer& l){
         l.symbol=layer.symbol;l.rasterStyle=layer.rasterStyle;l.opacity=layer.opacity;
     });
 }

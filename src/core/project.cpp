@@ -232,12 +232,21 @@ QString layerSummary(const Layer& layer) {
 
 QJsonObject styleJson(const Layer& l) {
     const auto& s=l.symbol;
+    const auto& t=s.lettering;
+    const QJsonObject type{{"family",t.family},{"ink",t.ink.name(QColor::HexArgb)},
+        {"halo",t.halo.name(QColor::HexArgb)},{"size",t.size},{"haloWidth",t.haloWidth},
+        {"anchor",t.anchor},{"prefix",t.prefix},{"suffix",t.suffix},{"dx",t.dx},{"dy",t.dy},
+        {"angle",t.angle},{"priority",t.priority},{"decimals",t.decimals},{"bold",t.bold},
+        {"italic",t.italic},{"avoid",t.avoid},{"minScale",t.minDenominator},{"maxScale",t.maxDenominator}};
     const auto& r=l.rasterStyle;
     QJsonArray breaks,colors;
     for(auto x:s.breaks) breaks.append(x);
     for(const auto& c:s.palette) colors.append(c.name(QColor::HexArgb));
     return {{"opacity",l.opacity},{"color",s.color.name(QColor::HexArgb)},{"outline",s.outline},
         {"pointSize",s.pointSize},{"fill",s.fill},{"label",s.labelField},{"classify",s.classifyField},
+        {"typeStyle",type},{"stroke",s.stroke.isValid()?s.stroke.name(QColor::HexArgb):QString{}},
+        {"marker",s.marker},{"dash",s.dash},{"casing",s.casing},{"captions",QJsonArray::fromStringList(s.captions)},
+        {"hatch",s.hatch},{"lineOffset",s.lineOffset},
         {"labelName",l.data.fields.value(s.labelField).name},{"classifyName",l.data.fields.value(s.classifyField).name},
         {"classifyType",int(l.data.fields.value(s.classifyField).type)},{"scheme",s.scheme},{"breaks",breaks},{"categories",QJsonArray::fromStringList(s.categories)},
         {"palette",colors},{"red",r.red},{"green",r.green},{"blue",r.blue},{"mode",r.mode},
@@ -252,9 +261,32 @@ void applyStyle(Layer& l,const QJsonObject& o) {
     l.opacity=std::clamp(o["opacity"].toDouble(1),0.,1.);
     QColor c(o["color"].toString());
     if (c.isValid()) s.color=c;
-    s.outline=std::clamp(o["outline"].toDouble(1.35),0.,24.);
-    s.pointSize=std::clamp(o["pointSize"].toDouble(4.5),0.5,64.);
+    s.outline=std::clamp(o["outline"].toDouble(1.35),0.,32.);
+    s.pointSize=std::clamp(o["pointSize"].toDouble(4.5),0.,64.);
     s.fill=std::clamp(o["fill"].toDouble(0.42),0.,1.);
+    s.stroke=QColor(o["stroke"].toString());
+    s.marker=o["marker"].toString("circle").left(24);
+    s.dash=std::clamp(o["dash"].toInt(1),1,5);
+    s.casing=std::clamp(o["casing"].toDouble(),0.,16.);
+    s.lineOffset=std::clamp(o["lineOffset"].toDouble(),-32.,32.);
+    s.hatch=std::clamp(o["hatch"].toInt(),0,5);
+    auto& t=s.lettering;t=Lettering{};
+    const auto type=o["typeStyle"].toObject();
+    t.family=type["family"].toString(t.family).left(128);
+    t.anchor=type["anchor"].toString("auto").left(24);
+    auto ink=QColor(type["ink"].toString()),halo=QColor(type["halo"].toString());
+    if(ink.isValid())t.ink=ink;
+    if(halo.isValid())t.halo=halo;
+    auto number=[&](const char* name,double min,double max,double fallback=0.){
+        return std::clamp(type[name].toDouble(fallback),min,max);
+    };
+    t.size=number("size",5.,96.,12.5);t.haloWidth=number("haloWidth",0.,12.,1.6);
+    t.prefix=type["prefix"].toString().left(60);t.suffix=type["suffix"].toString().left(60);
+    t.dx=number("dx",-500,500);t.dy=number("dy",-500,500);t.angle=number("angle",-180,180);
+    t.priority=std::clamp(type["priority"].toInt(5),0,10);
+    t.decimals=std::clamp(type["decimals"].toInt(-1),-1,10);
+    t.bold=type["bold"].toBool(true);t.italic=type["italic"].toBool();t.avoid=type["avoid"].toBool(true);
+    t.minDenominator=number("minScale",0,1.e10);t.maxDenominator=number("maxScale",0,1.e10);
     auto field=[&](const QString& key) {
         auto name=o[key+"Name"].toString();
         if(!name.isEmpty()) {
@@ -271,13 +303,19 @@ void applyStyle(Layer& l,const QJsonObject& o) {
     s.labelField=field("label");s.classifyField=field("classify");
     s.scheme=o["scheme"].toString();
     s.breaks.clear();s.palette.clear();
-    if(o["breaks"].toArray().size()>1024||o["palette"].toArray().size()>1024||o["categories"].toArray().size()>1024)
+    if(o["breaks"].toArray().size()>1024||o["palette"].toArray().size()>1024||o["categories"].toArray().size()>1024
+       ||o["captions"].toArray().size()>1024)
         problem("分级样式的条目过多。请使用有效的工程副本。");
     for (auto x:o["breaks"].toArray()) s.breaks << x.toDouble();
     if(!std::is_sorted(s.breaks.cbegin(),s.breaks.cend()))problem("工程中的分级界限顺序不正确。");
     s.categories=o["categories"].toVariant().toStringList();
     for (auto x:o["palette"].toArray()) s.palette << QColor(x.toString());
-    auto band=[&](const char* key,int fallback) {return std::clamp(o[key].toInt(fallback),1,std::max(1,l.image.bands));};
+    s.captions.clear();
+    for(const auto& x:o["captions"].toArray()){
+        if(s.captions.size()>=s.palette.size())break;
+        s.captions<<x.toString().left(180);
+    }
+    auto band=[&](const char* key,int fallback) {return std::clamp(o[key].toInt(fallback),1,(l.raster?std::max(1,l.image.bands):65535));};
     r.red=band("red",1);r.green=band("green",2);r.blue=band("blue",3);
     r.mode=o["mode"].toString("auto");r.stretch=o["stretch"].toString("auto");
     r.minimum=o["min"].toDouble(0);r.maximum=o["max"].toDouble(255);
@@ -333,6 +371,7 @@ QJsonObject encodeMap(const MapState& project,const QFileInfo& file) {
     if(!groups.isEmpty())json["groups"]=groups;
     if(!project.printLayout.isEmpty())json["printLayout"]=project.printLayout;
     if(!project.relief.isEmpty())json["relief"]=project.relief;
+    if(!project.colorPlan.isEmpty())json["colorPlan"]=project.colorPlan;
     return json;
 }
 
@@ -361,6 +400,7 @@ MapState decodeMap(const QJsonObject& json,const QDir& base,const PathMap& repla
         const QColor color(json["background"].toString());
         if(color.isValid())p.background=color;
         p.printLayout=json["printLayout"].toObject();p.relief=json["relief"].toObject();
+        p.colorPlan=json["colorPlan"].toObject();
     }
     p.crs=canonicalCrs(json["crs"].toString());
     auto view=json["view"].toArray();

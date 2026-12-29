@@ -62,6 +62,16 @@ struct RasterStyle {
     QString heightUnit="auto";
     double sunAzimuth=315, sunAltitude=43, exaggeration=1.5;
 };
+struct Lettering {
+    QString family="Microsoft YaHei UI";
+    QColor ink=QColor("#33464e"),halo=QColor(255,255,255,232);
+    double size=12.5, haloWidth=1.6;
+    QString anchor="auto",prefix,suffix;
+    double dx=0,dy=0,angle=0;
+    int priority=5, decimals=-1;
+    bool bold=true,italic=false,avoid=true;
+    double minDenominator=0,maxDenominator=0;
+};
 struct Symbol {
     QColor color = QColor("#007e76");
     double outline = 1.35;
@@ -73,6 +83,13 @@ struct Symbol {
     QVector<double> breaks;
     QStringList categories;
     QVector<QColor> palette;
+    Lettering lettering;
+    QColor stroke; // automatic when unset
+    QString marker="circle";
+    int dash=1;
+    int hatch=0;
+    double casing=0,lineOffset=0;
+    QStringList captions;
 };
 
 // Both drawing order and selection are independent of names, paths and source FIDs.
@@ -123,6 +140,7 @@ struct MapState {
     QVector<LayerGroup> groups;
     QJsonObject printLayout;
     QJsonObject relief;
+    QJsonObject colorPlan;
     QColor background = QColor("#f0f5f3");
 };
 // The active map remains addressable by existing tools. The other maps are
