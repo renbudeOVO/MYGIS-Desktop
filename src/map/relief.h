@@ -26,6 +26,16 @@ struct ReliefOptions {
     bool contours=false,base=true,night=false,reverse=false;
     double interval=0;
 };
+struct TerrainPlate {
+    QImage image;
+    ReliefOptions camera;
+    QRectF extent;
+    QString crs,source,texture;
+    double low=0,high=0,step=0;
+    bool assumedMetres=false;
+};
+TerrainPlate terrainPlate(const MapState& map,QSize size);
+double recommendedHeight(const ReliefGrid& mesh);
 struct ReliefFrame {
     QImage image;
     QVector<float> height;

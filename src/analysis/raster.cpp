@@ -420,7 +420,7 @@ RasterLegend rasterLegend(const RasterInfo& info,const RasterStyle& style) {
     if(style.mode=="relief"){
         auto factor=heightToMetres(unit,style.heightUnit);
         auto height=[&](double v){return fmt((v*channel.GetScale()+channel.GetOffset())*factor);};
-        key.caption=height(stretch.low)+"  –  "+height(stretch.high)+" m";
+        key.caption="设色 "+height(stretch.low)+"  –  "+height(stretch.high)+" m";
     }else if(!unit.isEmpty()&&info.scales.value(style.red-1,1)==1&&info.offsets.value(style.red-1)==0)
         key.caption+=" "+(unit=="degree"?QString("°"):unit);
     if(eq)key.caption+="  均衡";

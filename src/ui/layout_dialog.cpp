@@ -245,6 +245,7 @@ class Editor final:public QDialog{
         }
         connect(presets,&QButtonGroup::idClicked,this,[this](int i){
             change([&]{
+                if(opt.insetTerrain)opt.insetMap={};
                 setPreset(opt,ids.at(i));
                 if(opt.preset=="compare"&&opt.insetMap.isNull()&&!scene.otherMaps.isEmpty()){
                     opt.insetMap=scene.otherMaps.first().mapId;
@@ -253,6 +254,23 @@ class Editor final:public QDialog{
                 focus.clear();
             });
         });
+        int terrain=-1;
+        for(int i=0;i<scene.mapCount();++i){
+            const auto& m=mapAt(scene,i);
+            if(!m.relief["source"].toString().isEmpty()&&(terrain<0||i==scene.mapIndex))terrain=i;
+        }
+        if(terrain>=0){
+            auto* contrast=button("平面与立体地形对照","cube","finderBack");
+            contrast->setToolTip("用「立体地形」中保存的视角制作对照图，可在元素页更换来源。");
+            settings->addWidget(contrast);
+            connect(contrast,&QPushButton::clicked,this,[this,terrain]{
+                change([&]{
+                    setPreset(opt,"compare");opt.insetTerrain=true;opt.locator=true;
+                    opt.insetMap=terrain==scene.mapIndex?QUuid{}:mapAt(scene,terrain).mapId;
+                    opt.insetTitle.clear();opt.matchExtent=false;opt.ratio=true;focus.clear();
+                });
+            });
+        }
         settings->addWidget(divider());
         title=edit("layoutTitle","地图标题",300);subtitle=edit("layoutSubtitle","副标题（选填）",420);
         byline=edit("layoutByline","作者、日期或数据来源（选填）",600);
@@ -373,11 +391,16 @@ class Editor final:public QDialog{
         for(int i=0;i<scene.mapCount();++i){
             const auto& which=mapAt(scene,i);
             if(which.mapId!=scene.mapId)insetSource->addItem("地图 · "+which.mapName,which.mapId.toString());
+            if(!which.relief["source"].toString().isEmpty())
+                insetSource->addItem("立体地形 · "+which.mapName,QString("terrain/")+(which.mapId==scene.mapId?QString{}:which.mapId.toString()));
         }
         sub->addWidget(text("副图来源","label"));sub->addWidget(insetSource);
         insetTitle=edit("insetTitle","图注，留空自动显示",200);sub->addWidget(insetTitle);field(insetTitle,&Layout::insetTitle,"insetTitle");
         connect(insetSource,&QComboBox::currentIndexChanged,this,[this]{change([&]{
-            opt.insetMap=QUuid(insetSource->currentData().toString());opt.inset=true;
+            const auto source=insetSource->currentData().toString();
+            opt.insetTerrain=source.startsWith("terrain/");
+            opt.insetMap=QUuid(opt.insetTerrain?source.mid(8):source);opt.inset=true;
+            if(opt.insetTerrain)opt.matchExtent=false;
         });});
         enlarge=number("insetZoom",1,50,.5,1," ×");
         locateButton=button("在主图上选位置","target");locateButton->setCheckable(true);
@@ -392,6 +415,7 @@ class Editor final:public QDialog{
         });
         locator=toggle("在主图上标记放大范围",&Layout::locator);sub->addWidget(locator);
         link=toggle("副图使用主图范围",&Layout::matchExtent,"linkFrames");sub->addWidget(link);
+        sub->addWidget(text("想放入立体山体？先到地图上方「立体地形」保存视角，再从这里选择。插图的指北针与主图独立，比例尺只适用于主图。","muted",true));
         northPanel=panel();auto* n=column(northPanel,0,6);col->addWidget(northPanel);
         northStyle=combo("northStyle",{{"经典指北针",0},{"双色罗盘",1},{"经纬十字",2}});n->addWidget(northStyle);
         n->addWidget(text("按地图中心推算真北方向。坐标系不明时会自动隐藏。","muted",true));
@@ -589,13 +613,16 @@ class Editor final:public QDialog{
         scalePanel->setVisible(focus=="scale");scaleStyle->setCurrentIndex(opt.scaleStyle);
         legendLink->setVisible(focus=="legend");
         insetPanel->setVisible(focus=="inset");removeText->setVisible(focus.startsWith("text-"));
-        const bool zoom=opt.insetMap.isNull()||opt.insetMap==scene.mapId;
+        const bool zoom=!opt.insetTerrain&&(opt.insetMap.isNull()||opt.insetMap==scene.mapId);
         if(zoom)insetSource->setCurrentIndex(0);else{
-            int row=insetSource->findData(opt.insetMap.toString());
+            const auto source=opt.insetTerrain?QString("terrain/")+(opt.insetMap.isNull()?QString{}:opt.insetMap.toString()):opt.insetMap.toString();
+            int row=insetSource->findData(source);
             insetSource->setCurrentIndex(row);
             if(row<0)insetSource->setPlaceholderText("地图已移除，请重新选择");
         }
-        link->setVisible(!zoom);locateButton->setVisible(zoom);locator->setVisible(zoom);enlarge->setVisible(zoom);
+        link->setVisible(!zoom&&!opt.insetTerrain);locateButton->setVisible(zoom);
+        locator->setVisible(zoom||opt.insetTerrain);enlarge->setVisible(zoom);
+        locator->setText(opt.insetTerrain?"标记高程数据范围（近似外框）":"在主图上标记放大范围");
         enlarge->setValue(opt.insetZoom);
         updatePosition();syncing=false;
     }

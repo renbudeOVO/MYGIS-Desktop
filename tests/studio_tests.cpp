@@ -315,6 +315,9 @@ void layoutTest(QWidget* host,Project scene,const QString& file){
         waitLayout(d);CHECK(child<QLineEdit>(d,"legendTitle")->text()=="站点与线路");
         CHECK(child<QListWidget>(d,"legendEntries")->item(0)->text()=="公共汽车站");
         named(d,"双图")->click();waitLayout(d);shot(d,"dual-map");
+        named(d,"平面与立体地形对照")->click();waitLayout(d);
+        CHECK(child<QComboBox>(d,"insetSource")->currentData().toString().startsWith("terrain/"));
+        shot(d,"terrain-sheet");
         d->resize(982,650);waitLayout(d);shot(d,"layout-compact");CHECK(d->width()<=982);
         d->reject();
     });

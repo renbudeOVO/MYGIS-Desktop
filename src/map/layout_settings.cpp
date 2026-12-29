@@ -17,7 +17,7 @@ QSizeF sheetSize(const Layout& o){
 QSize outputPixels(const Layout& o){return (sheetMM(o)*(o.dpi/25.4)).toSize();}
 QRectF containPart(const QString& key,QRectF box,const Layout& o){
     const auto sheet=sheetSize(o);
-    const auto min=key=="map"?QSizeF(115,98):key=="inset"?QSizeF(80,72):
+    const auto min=key=="map"?QSizeF(115,98):key=="inset"?(o.insetTerrain?QSizeF(233,155):QSizeF(80,72)):
                    key=="legend"?QSizeF(110,58):key=="scale"?QSizeF(102,32):
                    key=="north"?QSizeF(30,30):QSizeF(46,16);
     if(!std::isfinite(box.x()+box.y()+box.width()+box.height()))box=QRectF(15,15,120,60);
@@ -74,7 +74,7 @@ TextFormat textFormat(const Layout& o,const QString& id){
 }
 void setPreset(Layout& o,const QString& id){
     o.preset=id;o.positions.clear();
-    o.inset=id=="compare";o.neatline=id!="edge";
+    o.inset=id=="compare";o.insetTerrain=false;o.neatline=id!="edge";
     o.coordinates=id=="report";o.grid=id=="report"?2:1;
     for(auto key:{"title","subtitle","byline","note","crs"})o.fonts.remove(key);
     o.columns=0;
@@ -196,7 +196,7 @@ QJsonObject layoutJson(const Layout& o){
         {"northStyle",o.northStyle},{"scaleStyle",o.scaleStyle},{"legendSize",o.legendSize},
         {"legendOpacity",o.legendOpacity},{"legendGap",o.legendGap},{"legendTitle",o.legendTitle},
         {"zoom",o.insetZoom},{"cx",o.insetCenter.x()},{"cy",o.insetCenter.y()},
-        {"mapId",o.insetMap.toString(QUuid::WithoutBraces)},{"insetTitle",o.insetTitle},
+        {"insetTerrain",o.insetTerrain},{"mapId",o.insetMap.toString(QUuid::WithoutBraces)},{"insetTitle",o.insetTitle},
         {"accent",colorName(o.accent)},{"paperColor",colorName(o.paperColor)},{"ink",colorName(o.ink)},
         {"legendColor",colorName(o.legendColor)},{"positions",boxes},{"fonts",fonts},
         {"hidden",QJsonArray::fromStringList(o.hidden)},{"texts",notes},
@@ -219,6 +219,7 @@ Layout readLayout(const QJsonObject& j,const QString& defaultTitle){
     o.paper=choice("paper",{"a4","a3","a5","slide","square"});
     o.format=choice("format",{"pdf","png","svg","tif","pgw"});
     o.preset=choice("preset",{"atlas","edge","report","compare"});
+    o.insetTerrain=j["insetTerrain"].toBool();
     o.inset=j["inset"].toBool();o.whole=j["whole"].toBool();o.grayscale=j["grayscale"].toBool();
     o.neatline=j["neatline"].toBool(true);o.counts=j["counts"].toBool();o.ratio=j["ratio"].toBool();
     o.fillFrame=j["fillFrame"].toBool();

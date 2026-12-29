@@ -1,4 +1,5 @@
 #pragma once
+#include "map/relief.h"
 #include "map/renderer.h"
 #include "map/legend.h"
 #include <QMap>
@@ -22,7 +23,7 @@ struct Layout {
     int theme=0,dpi=300,targetScale=0;
     QString paper="a4",format="pdf",preset="atlas";
     bool inset=false,whole=false,grayscale=false,neatline=true,counts=false,ratio=false;
-    bool matchExtent=false,locator=true,fillFrame=false;
+    bool matchExtent=false,locator=true,fillFrame=false,insetTerrain=false;
     int columns=0,grid=1,northStyle=0,scaleStyle=0;
     int entryCount=-1; // derived from the current map, never saved
     double legendSize=13,legendOpacity=.96,legendGap=1.52;
@@ -63,6 +64,8 @@ struct LayoutCache {
     bool haveLegend=false;
     QByteArray primaryKey,secondaryKey;
     Frame primary,secondary;
+    QByteArray terrainKey;
+    TerrainPlate plate;
 };
 QSizeF sheetMM(const Layout& opt);
 QSizeF sheetSize(const Layout& opt);

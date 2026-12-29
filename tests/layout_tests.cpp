@@ -39,7 +39,27 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
     auto project=p;project.printLayout=saved;
     auto file=tmp.filePath("排版工程.mygis");saveProject(project,file);
     auto refreshed=readProject(file);
-    CHECK(refreshed.printLayout==saved&&mapAt(refreshed,1).printLayout.isEmpty());
+    CHECK(refreshed.printLayout==saved&&mapAt(refreshed,1).printLayout==mapAt(p,1).printLayout);
+    auto land=p;switchMap(land,1);
+    const auto overview=readLayout(land.printLayout);CHECK(overview.insetTerrain&&overview.inset);
+    LayoutCache plateCache;auto flat=layoutSample(land,overview,1260,&plateCache);
+    CHECK(plateCache.plate.image.width()>340&&plateCache.plate.camera.vertical==4);
+    CHECK(flat.image==layoutSample(land,overview,1260,&plateCache).image);
+    CHECK(flat.warnings.isEmpty());
+    auto alternate=overview;alternate.insetMap=land.mapId;alternate.dpi=96;
+    auto paired=layoutSample(p,alternate,1250);CHECK(!paired.image.isNull());
+    if(!images.isEmpty()){
+        CHECK(flat.image.save(images+"/terrain-plate.png"));
+        auto city=readLayout(p.printLayout);
+        writeMapBook(p,{{0,city},{1,overview}},images+"/practice.pdf");
+    }
+    auto unavailable=land;unavailable.relief["source"]=QUuid::createUuid().toString();
+    FAILS(layoutSample(unavailable,overview,900));
+    auto lostTexture=land;lostTexture.relief["texture"]=QUuid::createUuid().toString();
+    FAILS(terrainPlate(lostTexture,{500,300}));
+    auto draped=land;draped.relief["texture"]="map";
+    auto overlay=terrainPlate(draped,{512,325});
+    CHECK(overlay.texture=="地图贴图"&&overlay.high>overlay.low);
     LayoutCache cache;
     auto result=layoutSample(p,o,1200,&cache);
     CHECK(result.mapView.isValid()&&result.denominator>10000&&result.rows.size()==raw.size());

@@ -1,3 +1,4 @@
+#include <QJsonArray>
 #include "ui/dialogs.h"
 #include "ui/jobs.h"
 #include "ui/widgets.h"
@@ -34,10 +35,6 @@ bool likelyDem(const Layer& l){
     static const QRegularExpression pattern(R"(高程|海拔|地形|dem|srtm|elevat|dsm|dtm|\.hgt\b)",
                                            QRegularExpression::CaseInsensitiveOption);
     return pattern.match(l.name+" "+l.image.bandNames.join(' ')+" "+QFileInfo(l.image.path).fileName()).hasMatch();
-}
-double bestHeight(const ReliefGrid& mesh){
-    const auto r=(mesh.high-mesh.low)/std::max(mesh.metricBounds.width(),mesh.metricBounds.height());
-    return r>.24?1.:r>.115?1.4:r>.065?2.:r>.02?4.:r>.005?7.:10.;
 }
 QIcon rampIcon(const QString& id){
     const auto colors=colorTable(id);
@@ -218,7 +215,7 @@ class TerrainDialog final:public QDialog {
         for(auto value:{1.,0.}){
             auto* b=button(value==1?"1×":"推荐",{},"segment");chooseHeight->addWidget(b);
             connect(b,&QPushButton::clicked,this,[this,value]{
-                vertical->setValue(value==1?value:mesh.valid?bestHeight(mesh):1.5);
+                vertical->setValue(value==1?value:mesh.valid?recommendedHeight(mesh):1.5);
             });
         }
         f->addRow("夸张",chooseHeight);
@@ -323,7 +320,7 @@ class TerrainDialog final:public QDialog {
                         drapeRelief(mesh,*dem,raster(scene,textureId),map?&scene:nullptr,1620);
                     }
                 }
-                if(autoHeight)options.vertical=bestHeight(mesh);
+                if(autoHeight)options.vertical=recommendedHeight(mesh);
                 out.mesh=std::move(mesh);out.options=options;
                 out.frame=renderRelief(out.mesh,options,size,coarse);
             }catch(const std::exception& e){out.error=QString::fromUtf8(e.what());}
@@ -364,6 +361,11 @@ class TerrainDialog final:public QDialog {
         settings=reliefJson(read());
         settings["source"]=source->currentData().toString();settings["texture"]=texture->currentData().toString();
         settings["crop"]=range->currentData().toBool();
+        if(settings["crop"].toBool()){
+            const auto bounds=mesh.sourceBounds;
+            settings["cropRect"]=QJsonArray{bounds.x(),bounds.y(),bounds.width(),bounds.height()};
+            if(const auto* l=raster(scene,source->currentData().toString()))settings["cropCrs"]=l->crs();
+        }
         accept();
     }
     void exportImage(){

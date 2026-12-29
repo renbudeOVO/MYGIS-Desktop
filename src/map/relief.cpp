@@ -1,3 +1,4 @@
+#include <QJsonArray>
 #include "map/relief.h"
 #include "map/renderer.h"
 #include "analysis/raster_internal.h"
@@ -388,6 +389,52 @@ ReliefFrame renderRelief(const ReliefGrid& grid,const ReliefOptions& o,QSize siz
     return result;
 }
 
+double recommendedHeight(const ReliefGrid& mesh){
+    const auto r=(mesh.high-mesh.low)/std::max(mesh.metricBounds.width(),mesh.metricBounds.height());
+    return r>.24?1.:r>.115?1.4:r>.065?2.:r>.02?4.:r>.005?7.:10.;
+}
+TerrainPlate terrainPlate(const MapState& map,QSize requested){
+    const auto& state=map.relief;
+    auto lookup=[&](const QString& id)->const Layer*{
+        for(const auto& l:map.layers)if(l.raster&&l.id==QUuid(id))return &l;
+        return nullptr;
+    };
+    if(requested.isEmpty())problem("请调整立体插图的大小。");
+    const auto* source=lookup(state["source"].toString());
+    if(!source)problem("立体视角的高程图层不存在。请打开「"+map.mapName+"」的立体地形，选择高程并保存视角。");
+    const auto texture=state["texture"].toString();
+    const auto* overlay=lookup(texture);
+    if(!texture.isEmpty()&&texture!="map"&&!overlay)
+        problem("地形贴图的来源已经移除。请在「立体地形」里重新选择贴图并保存视角。");
+    auto camera=reliefOptions(state);
+    QRectF crop;
+    if(state["crop"].toBool()){
+        auto saved=state["cropRect"].toArray();
+        if(saved.size()==4){
+            crop=QRectF(saved.at(0).toDouble(),saved.at(1).toDouble(),saved.at(2).toDouble(),saved.at(3).toDouble());
+            auto reference=state["cropCrs"].toString();
+            if(!reference.isEmpty()&&reference!=source->crs())crop=Transform(reference,source->crs())(crop);
+        }else if(map.view.isValid())crop=Transform(map.crs,source->crs())(map.view);
+        if(!crop.isValid()||!std::isfinite(crop.x()+crop.y()+crop.width()+crop.height()))
+            problem("保存的地形范围已失效，请重新保存视角。");
+    }
+    auto grid=readRelief(source->image,camera.band,camera.unit,600,crop);
+    TerrainPlate out;
+    if(!texture.isEmpty()){
+        Project scene;static_cast<MapState&>(scene)=map;
+        drapeRelief(grid,*source,overlay,texture=="map"?&scene:nullptr,1620);
+        out.texture=overlay?overlay->name:QStringLiteral("地图贴图");
+    }
+    if(state["automaticHeight"].toBool())camera.vertical=recommendedHeight(grid);
+    auto size=requested;
+    if(size.width()>3840||size.height()>3840)size.scale(3840,3840,Qt::KeepAspectRatio);
+    if(size.width()<96||size.height()<96)size.scale(96,96,Qt::KeepAspectRatioByExpanding);
+    const auto frame=renderRelief(grid,camera,size);
+    out.image=frame.image;out.camera=camera;out.extent=grid.sourceBounds;out.crs=source->crs();
+    out.low=grid.low;out.high=grid.high;out.source=source->name;out.step=frame.contourStep;
+    out.assumedMetres=grid.assumedMetres;
+    return out;
+}
 void saveRelief(const QString& output,const ReliefGrid& grid,const ReliefOptions& o,QSize size) {
     if(QFileInfo(output).suffix().compare("png",Qt::CaseInsensitive)!=0)problem("立体地形快照请使用 PNG 格式。");
     if(size.width()<640||size.height()<420)problem("导出尺寸过小。");

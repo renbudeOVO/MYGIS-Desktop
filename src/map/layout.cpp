@@ -32,6 +32,7 @@ struct Page {
     QRectF map,inset;
     Project main,second;
     Frame drawn,detail;
+    TerrainPlate plate;
     QVector<LegendRow> rows,entries;
     QString crs,insetTitle;
     QStringList warnings;
@@ -106,7 +107,7 @@ RenderOptions frameOptions(const Page& page,const Layout& o,bool second){
            itemText(o,key).trimmed().isEmpty())continue;
         reserve(it.value());
     }
-    if(!second&&page.shown("inset")&&o.locator&&(o.insetMap.isNull()||o.insetMap==scene.mapId)){
+    if(!second&&page.shown("inset")&&o.locator&&(o.insetTerrain||o.insetMap.isNull()||o.insetMap==scene.mapId)){
         const auto box=locateInset(page);
         if(box.isValid()){
             // Keep text inside the rectangle when it fits, only occupy its four edges.
@@ -143,6 +144,33 @@ Frame drawFrame(const Project& scene,const Layout& o,const RenderOptions& ro,Lay
 void prepareInset(Page& p,const Project& project,const Layout& o,LayoutCache* cache){
     if(!p.shown("inset"))return;
     const auto area=p.rects.value("inset");
+    if(o.insetTerrain){
+        const MapState* map=nullptr;
+        for(int i=0;i<project.mapCount();++i){
+            const auto& item=mapAt(project,i);
+            if(item.mapId==(o.insetMap.isNull()?project.mapId:o.insetMap)){map=&item;break;}
+        }
+        if(!map)problem("地形插图来源已移除，请选择另一张保存了立体视角的地图。");
+        p.inset=area.adjusted(2,2,-2,-43);
+        p.secondarySize=(p.inset.size()*p.factor).toSize();
+        QByteArray key;QDataStream ds(&key,QIODevice::WriteOnly);ds<<map->mapId<<p.secondarySize<<map->relief;
+        if(cache&&cache->terrainKey==key)p.plate=cache->plate;
+        else{
+            p.plate=terrainPlate(*map,p.secondarySize);
+            if(cache){cache->plate=p.plate;cache->terrainKey=key;}
+        }
+        if(p.plate.assumedMetres)p.warning("立体插图未标注高度单位，暂按米换算。建议核对并重新保存视角。");
+        if(o.locator){
+            if(p.main.crs.isEmpty())p.warning("主图缺少坐标系，无法绘制立体插图的高程来源范围。");
+            else{
+                p.detail.view=Transform(p.plate.crs,p.main.crs)(p.plate.extent);
+                if(!p.detail.view.intersects(p.drawn.view))p.warning("立体插图数据与主图范围不相交。");
+                if(p.detail.view.contains(p.drawn.view))p.detail.view={};
+            }
+        }
+        p.insetTitle=o.insetTitle.trimmed().isEmpty()?(p.plate.texture.isEmpty()?p.plate.source:p.plate.texture):o.insetTitle.trimmed();
+        return;
+    }
     p.inset=o.preset=="compare"?area:area.adjusted(3,3,-3,-26);
     p.secondarySize=(p.inset.size()*p.factor).toSize();
     if(!o.insetMap.isNull()&&o.insetMap!=project.mapId){
@@ -245,8 +273,9 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
     double top=heading?std::max(38.,o.legendSize+24.):margin;
     if(heading){
         p.setPen(page.accent);p.setFont(fontAt(o.legendSize+3.,true));
-        auto title=p.fontMetrics().elidedText(o.legendTitle,Qt::ElideRight,int(rect.width()-margin*2));
-        if(title!=o.legendTitle)page.warning("图例标题过长，已省略末尾。");
+        const auto headingText=page.shown("inset")&&o.insetTerrain&&o.legendTitle=="图例"?QStringLiteral("主图图例"):o.legendTitle;
+        auto title=p.fontMetrics().elidedText(headingText,Qt::ElideRight,int(rect.width()-margin*2));
+        if(title!=headingText)page.warning("图例标题过长，已省略末尾。");
         p.drawText(QRectF(margin,3,rect.width()-margin*2,top-6),Qt::AlignVCenter|Qt::AlignLeft,title);
         p.setPen(QPen(tint(page.accent,.36),.8));p.drawLine(QPointF(margin,top-2),QPointF(rect.width()-margin,top-2));
         top+=5;
@@ -450,7 +479,7 @@ void scaleBar(QPainter& p,Page& page,const Layout& o){
     auto label=readableDistance(distance);
     p.drawText(QRectF(12,3,w-24,19),Qt::AlignLeft|Qt::AlignVCenter,label);
     if(o.ratio){
-        auto ratio=QString("约 1 ∶ %1").arg(QLocale(QLocale::Chinese).toString(qRound64(page.denominator)));
+        auto ratio=QString(o.insetTerrain&&o.inset?"主图约 1 ∶ %1":"约 1 ∶ %1").arg(QLocale(QLocale::Chinese).toString(qRound64(page.denominator)));
         p.setFont(fontAt(11));
         if(p.fontMetrics().horizontalAdvance(ratio)>w-18)page.warning("比例尺框较窄，请检查数字比例。");
         p.drawText(QRectF(11,38,w-16,18),Qt::AlignLeft|Qt::AlignVCenter,ratio);
@@ -520,10 +549,42 @@ void drawFrameInto(QPainter& pen,Page& page,const Layout& o,bool secondary){
     pen.restore();
     if(!f.errors.isEmpty())problem("矢量地图渲染未完成。\n"+f.errors.join("\n"));
 }
+void terrainInset(QPainter& p,Page& page,const Layout& o,QRectF area){
+    auto& plate=page.plate;
+    const auto& view=plate.camera;
+    p.save();
+    p.fillRect(area,page.paper);
+    if(o.grayscale&&page.direct)p.drawImage(page.inset,plate.image.convertToFormat(QImage::Format_Grayscale8));
+    else p.drawImage(page.inset,plate.image);
+    p.setPen(QPen(page.accent,1.25));p.setBrush(Qt::NoBrush);p.drawRect(area);
+    p.save();
+    p.translate(area.right()-24,area.top()+25);
+    p.setPen(Qt::NoPen);p.setBrush(tint(page.paper,.95));p.drawEllipse(QPointF(),20,20);
+    p.rotate(reliefNorth(view));p.translate(0,3);
+    p.setBrush(page.ink);p.drawPolygon(QPolygonF{{0,-10},{-4.1,9},{0,6},{4.1,9}});
+    p.setBrush(page.accent);p.drawPolygon(QPolygonF{{0,-10},{0,6},{4.1,9}});
+    p.translate(0,-16);p.rotate(-reliefNorth(view));
+    p.setPen(page.ink);p.setFont(fontAt(9,true));p.drawText(QRectF(-7,-5,14,10),Qt::AlignCenter,"N");p.restore();
+    const bool wide=area.width()>=390;
+    auto warning=QString("立体示意  ·  垂直 %1×  ·  不可量测").arg(view.vertical,0,'g',4);
+    if(wide)warning+=QString("  ·  旋转 %1°  仰角 %2°").arg(view.rotation,0,'g',4).arg(view.elevation,0,'g',4);
+    p.setPen(page.ink);p.setFont(fontAt(12,true));
+    p.drawText(area.adjusted(6,area.height()-42,-6,-21),Qt::AlignCenter,warning);
+    auto limits=[](double value){return QString::number(value,'f',1);};
+    QString tail=QString("  ·  采样 %1 – %2 m").arg(limits(plate.low),limits(plate.high));
+    if(plate.step>0&&wide)tail+=QString("  ·  等高距 %1 m").arg(plate.step);
+    p.setFont(fontAt(11));p.setPen(tint(page.ink,.89));
+    const auto title=p.fontMetrics().elidedText(page.insetTitle,Qt::ElideMiddle,
+        std::max(20,int(area.width())-p.fontMetrics().horizontalAdvance(tail)-17));
+    p.drawText(area.adjusted(6,area.height()-23,-6,-3),Qt::AlignCenter,title+tail);
+    if(!o.insetTitle.trimmed().isEmpty()&&title!=page.insetTitle)
+        page.warning("地形插图标题过长，已省略部分文字。");
+    p.restore();
+}
 void inset(QPainter& p,Page& page,const Layout& o){
     if(!page.shown("inset"))return;
     auto area=page.rects.value("inset");
-    if(o.locator&&(o.insetMap.isNull()||o.insetMap==page.main.mapId)){
+    if(o.locator&&(o.insetTerrain||o.insetMap.isNull()||o.insetMap==page.main.mapId)){
         const auto where=locateInset(page);
         if(where.isValid()){
             p.save();p.setBrush(Qt::NoBrush);p.setPen(QPen(page.paper,3.7));p.drawRect(where);
@@ -534,6 +595,10 @@ void inset(QPainter& p,Page& page,const Layout& o){
             }else page.warning("副图盖住了局部范围框。可移动副图或更换放大位置。");
             p.restore();
         }
+    }
+    if(o.insetTerrain){
+        terrainInset(p,page,o,area);
+        return;
     }
     p.save();p.fillRect(area,page.paper);drawFrameInto(p,page,o,true);
     p.setPen(QPen(page.accent,1.35));p.setBrush(Qt::NoBrush);p.drawRect(area);

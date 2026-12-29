@@ -1,4 +1,5 @@
 #include "core/maps.h"
+#include "map/layout.h"
 #include "core/demo.h"
 #include "core/geo.h"
 #include "core/output.h"
@@ -411,11 +412,26 @@ Project sampleProject(const QString& directory) {
     auto height=p.layers.constLast();
     height.groupId={};height.visible=true;height.rasterStyle.mode="relief";height.rasterStyle.ramp="alpine";
     height.rasterStyle.smooth=true;height.rasterStyle.exaggeration=3.5;
-    height.rasterStyle.gamma=1.36;
+    height.rasterStyle.stretch="range";height.rasterStyle.gamma=1.65;
     hills.view=height.image.bounds;
     hills.layers={labels,water,contoursLayer,height};hills.active=height.id;
     newGroup(hills,"地名与水系",{labels.id,water.id});
     newGroup(hills,"高程与等高线",{contoursLayer.id,height.id});
+    // Both sheets are editable examples. They reference the same synthetic
+    // raster, while their visibility, layout and terrain angle stay independent.
+    ReliefOptions camera;camera.vertical=4;
+    p.relief=reliefJson(camera);p.relief["source"]=height.id.toString(QUuid::WithoutBraces);
+    hills.relief=p.relief;hills.relief["texture"]="map";hills.relief["mix"]=.84;
+    Layout urban;urban.title="青屿湾  ·  公交与街区";urban.subtitle="滨江线、新城线、公园线  /  公交站点与城市路网";
+    urban.byline="MYGIS 练习地图    ·    虚构城市，数据仅供练习";urban.ratio=true;
+    p.printLayout=layoutJson(urban);
+    Layout land;setPreset(land,"compare");land.insetTerrain=true;land.ratio=true;
+    land.fillFrame=true;land.title="青屿湾  ·  河谷与山地";
+    land.subtitle="高程晕渲与等高线  /  同一高程模型的立体视角";
+    land.byline="MYGIS 练习地图    ·    模拟高程，比例尺仅适用于左侧主图";
+    land.annotation="地势沿河谷降低。右图放大了垂直起伏，示意山峰与河谷的位置关系。";
+    land.legendTitle="主图图例";land.northStyle=1;land.insetTitle="青屿湾地形与水系";
+    hills.printLayout=layoutJson(land);
     p.otherMaps<<hills;
     return p;
 }
