@@ -690,6 +690,10 @@ class Editor final:public QDialog{
     void toolbar(QVBoxLayout* outer){
         auto* bar=panel();auto* line=row(bar,11,7);outer->addWidget(bar);outer->addWidget(divider());
         line->addWidget(glyph("layout","#12796d",23));line->addWidget(text("地图排版","heading"));
+        line->addWidget(contextHelp(this,[this]()->QString{
+            if(adjustMarks->isChecked())return "标注与地名微调";
+            return opt.plain?"合订 PDF 与输出格式":"排版、图例与副图";
+        }));
         line->addSpacing(4);
         undoButton=tool("undo",{},"撤销版面编辑  Ctrl+Z");redoButton=tool("redo",{},"重做版面编辑  Ctrl+Y");
         undoButton->setObjectName("layoutUndo");redoButton->setObjectName("layoutRedo");

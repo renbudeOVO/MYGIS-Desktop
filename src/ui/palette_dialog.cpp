@@ -174,6 +174,7 @@ public:
         auto* bar=panel();auto* header=row(bar,12,9);
         header->addWidget(glyph("palette","#0c786b",22));header->addWidget(text("整图配色","heading"));
         header->addWidget(text(fontMetrics().elidedText(scene.mapName,Qt::ElideMiddle,230),"badge"));
+        header->addWidget(contextHelp(this,"整图配色与符号"));
         header->addStretch();auto* gray=new QCheckBox("灰度预览");header->addWidget(gray);
         gray->setToolTip("只影响预览。需要黑白输出时，请在制图排版中选择灰度。");
         auto* prior=button("按住看原图");header->addWidget(prior);outer->addWidget(bar);outer->addWidget(divider());

@@ -1,4 +1,5 @@
 #include "ui/label_dialog.h"
+#include "ui/dialogs.h"
 #include "map/lettering.h"
 #include "ui/widgets.h"
 #include "ui/map_preview.h"
@@ -43,7 +44,8 @@ std::optional<LabelEdit> editPrintLabel(QWidget* host,const LabelSpot& spot,cons
     auto* reset=button("恢复默认","undo");reset->setEnabled(edits.contains(spot.key));
     auto* cancel=button("取消");auto* apply=button("应用",{},"primary");
     apply->setObjectName("applyPrintLabel");apply->setDefault(true);
-    actions->addWidget(reset);actions->addStretch();actions->addWidget(cancel);actions->addWidget(apply);
+    actions->addWidget(reset);actions->addWidget(contextHelp(&d,"标注与地名微调"));actions->addStretch();
+    actions->addWidget(cancel);actions->addWidget(apply);
     QObject::connect(reset,&QPushButton::clicked,&d,[&]{value={};d.accept();});
     QObject::connect(cancel,&QPushButton::clicked,&d,&QDialog::reject);
     QObject::connect(apply,&QPushButton::clicked,&d,[&]{
@@ -74,7 +76,8 @@ std::optional<LabelEdits> reviewLabels(QWidget* host,const Project& scene,LabelE
     tools->addWidget(modify);tools->addWidget(reveal);tools->addWidget(revert);tools->addStretch();tools->addWidget(clear);
     auto* actions=row();col->addLayout(actions);
     auto* cancel=button("取消");auto* apply=button("应用",{},"primary");apply->setObjectName("applyReviewLabels");
-    actions->addWidget(text("按住 Ctrl 或 Shift 可多选","muted"));actions->addStretch();actions->addWidget(cancel);actions->addWidget(apply);
+    actions->addWidget(contextHelp(&d,"标注与地名微调"));actions->addWidget(text("按住 Ctrl 或 Shift 可多选","muted"));
+    actions->addStretch();actions->addWidget(cancel);actions->addWidget(apply);
     QHash<QUuid,const Layer*> sources;
     for(const auto& layer:scene.layers)sources.insert(layer.id,&layer);
     QHash<QString,LabelSpot> spots;

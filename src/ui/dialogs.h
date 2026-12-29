@@ -1,7 +1,9 @@
 #pragma once
 #include "core/model.h"
 #include <optional>
+#include <functional>
 class QWidget;
+class QToolButton;
 namespace mygis {
 Layer registrationDialog(QWidget* parent,const Project& map,const Layer& image,QString& record);
 Layer importTable(QWidget* host,const Project& project,const QString& file,bool* matchInfer=nullptr);
@@ -15,5 +17,7 @@ QString vectorExportDialog(QWidget* host,const Project& scene,const Layer* activ
 void compareLayers(QWidget* parent,const Project& scene);
 std::optional<QJsonObject> exportLayout(QWidget* host,const Project& project,const QString& name,
                                         QString* exported=nullptr);
-QString guide(QWidget* host);
+QString guide(QWidget* host,const QString& topic={});
+QToolButton* contextHelp(QWidget* dialog,const QString& topic);
+QToolButton* contextHelp(QWidget* dialog,std::function<QString()> topic);
 }

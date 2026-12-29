@@ -386,7 +386,7 @@ public:
         setWindowFlags(windowFlags()|Qt::WindowMaximizeButtonHint);
         auto* outer=column(this,0,0);auto* bar=panel();auto* top=row(bar,12,10);
         top->addWidget(glyph("cube","#167d70",23));top->addWidget(text("立体地形","heading"));
-        top->addWidget(text("2.5D","badge"));top->addStretch();
+        top->addWidget(text("2.5D","badge"));top->addWidget(contextHelp(this,"立体地形与晕渲"));top->addStretch();
         details=text("","muted");details->setMinimumWidth(0);details->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         details->setAlignment(Qt::AlignRight|Qt::AlignVCenter);top->addWidget(details,20);
         outer->addWidget(bar);outer->addWidget(divider());

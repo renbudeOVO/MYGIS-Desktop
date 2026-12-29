@@ -88,6 +88,22 @@ void inside(std::function<void(QDialog*)> action,int delay=110){
         }catch(const std::exception& e){problemSeen=QString::fromUtf8(e.what());dialog->reject();}
     });
 }
+void checkGuide(QDialog* d,const QString& title,const QString& capture={}){
+    auto* trigger=child<QToolButton>(d,"contextHelp");
+    CHECK(trigger->shortcut()==QKeySequence(Qt::Key_F1));
+    bool seen=false;
+    inside([&](QDialog* guide){
+        CHECK(guide->objectName()=="mygisGuide");
+        auto* list=child<QListWidget>(guide,"guidePages");
+        CHECK(list->currentItem()&&list->currentItem()->text()==title);
+        CHECK(!child<QPushButton>(guide,"primary")->isVisible());
+        seen=true;
+        if(!capture.isEmpty())shot(guide,capture);
+        named(guide,"回到操作")->click();
+    });
+    trigger->click();
+    CHECK(seen&&problemSeen.isEmpty()&&d->isVisible());
+}
 void verifyTools(){
     QSet<QString> ids;
     for(const auto* list:{&catalog(),&mapCommands()})for(const auto& t:*list){
@@ -103,6 +119,13 @@ void verifyTools(){
     for(const auto& path:taskPaths())for(const auto& step:path.steps)
         CHECK(ids.contains(step.id)&&!step.instruction.isEmpty());
     const QList<QPair<QString,QString>> requests={
+        {"我想知道哪些地块离车站远","farther"},{"每个村离最近的医院多远","nearest"},
+        {"想在图上改一个地名","@layout"},{"怎么做一个带引线的标注","@layout"},{"地形立体插图","@layout"},
+        {"把三张地图合订成一份 PDF","@layout"},{"打印成SVG","@layout"},{"局部放大图","@layout"},
+        {"去掉云层","quality"},{"把纸质图放到地图上","georef"},{"把栅格转成面","polygonize"},
+        {"把这些地块合为一个","dissolve"},{"按类别统计合计","summary"},{"土地分类分组求和","summary"},
+        {"自动分组","@autoGroup"},{"把航拍图叠在地形上","@relief"},{"复制地图","@copyMap"},
+        {"栅格的像元大小不同","align"},{"合并红光和近红外单波段文件","stack"},
         {"用高程画等高线","contours"},{"给高程加个山体阴影","hillshade"},{"画条高程剖面","profile"},
         {"学校点的热力图","density"},{"把 SHP 转成 GeoJSON","@export"},{"把图层分组","@newGroup"},
         {"导出带图例的PDF","@layout"},{"打包给别人","@pack"},{"图层对不上","@info"},{"想从 A 走到 B 怎么走","route"},
@@ -134,6 +157,7 @@ void terrain(QWidget* w,Project& p,bool add){
         if(add){
             CHECK(child<QComboBox>(d,"terrainSource")->currentText().contains("DEM"));
             shot(d,"terrain");
+            checkGuide(d,"立体地形与晕渲","help-terrain");
             auto before=yaw->value();QTest::keyClick(canvas,Qt::Key_Right);CHECK(yaw->value()!=before);
             v->setValue(3.25);
             auto* surface=child<QComboBox>(d,"terrainTexture");CHECK(surface->count()>=3);
@@ -168,7 +192,7 @@ void styleTest(QWidget* host,const Project& p){
         child<QSpinBox>(d,"labelPriority")->setValue(8);
         child<QDoubleSpinBox>(d,"labelDx")->setValue(2.5);
         child<QLineEdit>(d,"labelSuffix")->setText("站");
-        waitMapPreview(d);shot(d,"labels");named(d,"应用样式")->click();
+        waitMapPreview(d);shot(d,"labels");checkGuide(d,"标注与地名微调");named(d,"应用样式")->click();
     });
     CHECK(editStyle(host,points,&p)&&problemSeen.isEmpty());
     CHECK(points.symbol.marker=="diamond"&&points.symbol.pointSize==6);
@@ -225,6 +249,7 @@ void paletteTest(QWidget* parent,const Project& input,const QString& file){
     inside([&](QDialog* d){
         child<QAbstractButton>(d,"theme-dusk")->click();
         waitMapPreview(d);shot(d,"palette");
+        checkGuide(d,"整图配色与符号");
         auto* tabs=child<QTabWidget>(d,"themeTabs");tabs->setCurrentIndex(1);
         auto* box=child<QComboBox>(d,"role-"+p.layers.at(4).id.toString(QUuid::WithoutBraces));
         choose(box,"keep");waitMapPreview(d);shot(d,"roles");
@@ -282,6 +307,7 @@ void adjustLabelTest(QDialog* d,LayoutCanvas* canvas){
     waitLayout(d);CHECK(index()>=0);
     CHECK(std::abs(canvas->labelBox(index()).center().x()-to.x()-20*canvas->pageBounds().width()/1200.)<2.);
     shot(d,"label-placement");
+    checkGuide(d,"标注与地名微调","help-label");
     QTest::keyClick(canvas,Qt::Key_Delete);waitLayout(d);
     CHECK(index()<0);
     inside([](QDialog* dialog){
@@ -313,6 +339,7 @@ void layoutTest(QWidget* host,Project scene,const QString& file){
         child<QLineEdit>(d,"layoutSubtitle")->setText("沿江街区的公交网络与轨道接驳");
         child<QLineEdit>(d,"layoutByline")->setText("青屿湾练习工程   /   虚构城市示例");
         waitLayout(d);shot(d,"layout");
+        checkGuide(d,"排版、图例与副图","help-layout");
         adjustLabelTest(d,canvas);
         auto* scale=child<QSpinBox>(d,"pageScale");
         scale->setValue(25000);waitLayout(d);
@@ -321,6 +348,7 @@ void layoutTest(QWidget* host,Project scene,const QString& file){
         CHECK(child<QCheckBox>(d,"fillMapFrame")->isEnabled());
         inside([](QDialog* book){
             CHECK(book->objectName()=="mapBook");
+            checkGuide(book,"合订 PDF 与输出格式");
             auto* pages=child<QListWidget>(book,"bookPages");CHECK(pages->count()==2);
             auto* output=child<QPushButton>(book,"bookExport");
             CHECK(QTest::qWaitFor([&]{return output->isEnabled();},14000));

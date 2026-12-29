@@ -470,6 +470,11 @@ void checkMainWindow(MainWindow& win,const QString& file) {
             auto* items=need(dialog->findChild<QListWidget*>("guidePages"));
             auto* open=need(dialog->findChild<QPushButton*>("primary"));
             CHECK(items->count()>=catalog().size()+16);
+            query->setText("第一张打印地图");
+            CHECK(items->count()>=1&&open->isVisible()&&open->text().contains("地图排版"));
+            capture(dialog,"help-first-map");
+            query->setText("立体地形与晕渲");
+            CHECK(items->count()>=1&&open->isVisible()&&open->text().contains("立体地形"));
             query->setText("a404-nohits");CHECK(items->count()==0&&open->isHidden());
             query->setText("途经点 路网");QTest::qWait(15);
             CHECK(items->count()>=1 && open->text().contains("最短路径"));

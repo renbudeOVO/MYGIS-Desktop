@@ -463,7 +463,11 @@ public:
         auto* header=panel();auto* top=row(header,13,10);outer->addWidget(header);
         top->addWidget(glyph("palette","#08796e",22));top->addWidget(text("样式与标注","heading"));
         auto* name=text(fontMetrics().elidedText(original.name,Qt::ElideMiddle,270),"badge");
-        name->setToolTip(original.name);top->addWidget(name);top->addStretch();
+        name->setToolTip(original.name);top->addWidget(name);
+        top->addWidget(contextHelp(this,[this]()->QString{
+            if(original.raster)return "影像转换和地形";
+            return tabs->currentIndex()==1?"标注与地名微调":"整图配色与符号";
+        }));top->addStretch();
         auto* load=button("读取样式","folder");auto* save=button("另存样式","save");
         top->addWidget(load);top->addWidget(save);outer->addWidget(divider());
         auto* body=row(nullptr,0,0);outer->addLayout(body,1);

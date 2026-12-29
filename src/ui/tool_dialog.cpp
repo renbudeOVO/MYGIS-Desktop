@@ -1,6 +1,7 @@
 #include "ui/task_data.h"
 #include "ui/tool_dialog.h"
 #include "ui/widgets.h"
+#include "ui/dialogs.h"
 #include "ui/jobs.h"
 #include "ui/catalog.h"
 #include "analysis/formula.h"
@@ -103,7 +104,7 @@ ToolDialog::ToolDialog(QWidget* parent,const Project& p,QString key,QRectF exten
     auto* header=panel();
     auto* title=column(header,19,7);auto* heading=row();
     heading->addWidget(glyph(def.icon,"#087a6d",24));heading->addWidget(text(def.name,"title"));
-    heading->addStretch();title->addLayout(heading);
+    heading->addStretch();heading->addWidget(contextHelp(this,def.name));title->addLayout(heading);
     auto note=def.note;
     if (terrainOp(id) && id!="contours") note="自动应用高程波段的比例和偏移。经纬度、网络墨卡托或非米制图幅将转到局部米制网格，结果在详情中注明。";
     title->addWidget(text(note.isEmpty()?def.description:note,"muted",true));

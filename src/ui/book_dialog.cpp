@@ -1,5 +1,6 @@
 #include "ui/book_dialog.h"
 #include "ui/widgets.h"
+#include "ui/dialogs.h"
 #include "ui/jobs.h"
 #include "core/maps.h"
 #include "core/context.h"
@@ -151,6 +152,7 @@ public:
         auto* root=column(this,0,0);
         auto* top=panel();auto* head=row(top,13,9);
         head->addWidget(glyph("book","#107871",22));head->addWidget(text("合订地图集","heading"));
+        head->addWidget(contextHelp(this,"合订 PDF 与输出格式"));
         head->addStretch();head->addWidget(text("全册","muted"));gray=new QCheckBox("灰度");gray->setChecked(current.grayscale);
         head->addWidget(gray);dpi=new QComboBox;dpi->setObjectName("bookDpi");
         for(int v:{96,150,240,300,450,600})dpi->addItem(QString("%1 dpi").arg(v),v);

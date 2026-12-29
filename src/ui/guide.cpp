@@ -1,5 +1,6 @@
 #include "ui/dialogs.h"
 #include "ui/catalog.h"
+#include "ui/tool_finder.h"
 #include "ui/widgets.h"
 #include "core/context.h"
 #include <QDialog>
@@ -26,12 +27,77 @@ QVector<Page> pages() {
     intro("第一次用地图",R"(
 <h2>从青屿湾开始</h2>
 <p>启动时看到的城市是虚构练习数据，可以放心操作。请单击左边的公交站图层，再点地图上的一个站点，就能看到名称、线路和客流。</p>
+<p>第二张「地形概览」里可以转动山体。想练习出图，从左边的「第一张打印地图」开始。按 Ctrl+K 搜索目标，按 F1 随时查看帮助。</p>
 <h3>看得清</h3>
 <p>按住左键拖动平移，滚动鼠标缩放。右侧小工具中，最下面的按钮显示整张地图。双击图层名称可以定位到它。</p>
 <h3>做自己的地图</h3>
 <p>点「添加数据」或拖入多个文件。未经修改的练习地图会自动让位给你的数据。若已编辑过练习地图，请先用「工程 → 新建空白工程」。</p>
 <p>左侧从上到下是叠放顺序。点击色块旁的勾控制显示，拖动名称改变顺序。图层双击定位，右键能导出、改名、指定坐标系。</p>
 <p>第一次接触 GIS？矢量是带属性的点、线和面。栅格是一张带位置的像元网格，例如卫星影像或高程。坐标系决定它们在地球上的位置。</p>)","layers","@sample","入门 练习地图 示例 打开地图");
+    intro("第一张打印地图",R"(
+<h2>用青屿湾做一张公交图</h2>
+<p>在地图上方点「公交与街区」。若找不到这张图，可从「工程 → 打开练习地图」重新开始。先保存你自己的工程。</p>
+<ol>
+<li><b>选内容</b>　在左侧展开「交通与地名」，点「公交线路」旁的色块。选一条线路查看它的分布。关闭图例卡后，点左下「样式与标注」可调整线宽与描边。</li>
+<li><b>试配色</b>　点地图上方的「配色」，挑一个主题。用「按住看原图」对比调整前后，点「应用到副本」留住原方案。</li>
+<li><b>出图</b>　按 Ctrl+P。选「图册」，输入标题「青屿湾公交线路」，在「图例」页取消与主题无关的条目。选 PDF，点「导出并保存布局」。</li>
+</ol>
+<p>回到地图按 Ctrl+S 保存工程。排版会跟着这张地图一起保存。再次按 Ctrl+P 可以接着改。</p>
+<h3>想从自己的需求出发？</h3>
+<p>按 Ctrl+K 输入「表格上图」「我想知道哪些地块离车站远」或「图层对不上」。点「按需求」里的图卡可查看建议做法和适用数据。</p>)","print","@layout","第一次出图 入门 打印 排版 练习 公交 报告");
+    intro("怎么找合适的工具",R"(
+<h2>不必先记住工具名</h2>
+<p>右上「工具箱」或 Ctrl+K 打开搜索。试着写下目标，例如「哪里离车站远」「按边界裁剪」「求每个区有多少个点」。建议来自本地词库，可离线使用。搜不到时，试试更短的地物和动作。</p>
+<h3>按需求</h3>
+<p>选一张任务卡，看顶部需要哪些数据。点击推荐图层可以切换当前图层。若出现多个候选，请核实名称、属性和坐标。打开工具后，再检查输入与选中范围。</p>
+<p>每条说明会指出适用场景。例如道路沿边界切开用「裁剪矢量」，整条保留用「按相交关系提取」。按目标挑选，并非每一步都必须执行。</p>
+<h3>工具分类与我的常用</h3>
+<p>已知道大概方向时按用途浏览。点击工具右侧星号可收藏。「我的常用」保留收藏与最近使用的工具。选中图层后，首页还会推荐适合当前数据的操作。</p>)","search",{},"按需求 工具分类 我的常用 搜索 星标 收藏 Ctrl+K 工具箱 怎么做");
+    intro("多地图与图层分组",R"(
+<h2>把图层和地图分开管理</h2>
+<p><b>同一张图的内容</b>　按 Ctrl 逐个选或 Shift 连选左侧图层，点「分组」把它们放到一起。分组右侧的勾控制整组显示，箭头只折叠列表。可拖动图层或右击移至其他组。把不相邻的图层归在一起时，请留意遮盖顺序。</p>
+<p><b>临时只看几个图层</b>　选好图层后右击「只看所选」，或按住 Alt 点勾选框。观察完点「恢复原状」。点图层名旁的色块可查看分类、数量、改变颜色或选择某一类记录。已隐藏的图层请先打开。</p>
+<p><b>不同的成果图</b>　点地图标签旁的 + 新建地图。右击标签可以复制整张地图，双击改名，拖动排序。左侧选中图层后右击可以复制到其他地图。用 Ctrl+Tab 切换。</p>
+<p>每张地图分别保留可见层、配色、视野、显示坐标系、地形视角和排版。复制后可独立编辑，外部文件的路径仍可共用。用「在另一张地图查看此范围」一次性对照同一位置。</p>
+<p>2.1 工程使用新版文件格式。请给 2.0 工程另存新文件，旧版程序无法打开新版工程。换电脑时用「打包工程与数据」，带走整个文件夹。</p>)","maps","@newGroup","图层太多 组 分组 文件夹 分类图例 图层树 仅显示 恢复原状 地图管理 自动整理 副本 多视图 复制地图");
+    intro("整图配色与符号",R"(
+<h2>让读者先看到重点</h2>
+<p>点地图上方「配色」先确定底色、河流、道路和文字的关系。道路与背景颜色太接近时，在角色设置里调整。已有专题分级或固定线路颜色时，勾选「保留分类色」。可先应用到副本。</p>
+<p><b>先分主次</b>　例如突出公交时，让建筑和地块退到浅灰，线路用较深的色，站点加浅描边。勾选「灰度预览」，检查去掉颜色后还能否读懂。重要类别可叠加不同形状、虚线或纹理。</p>
+<p><b>精调单层</b>　左下「样式与标注」可调整点形、线宽、描边和面填充。数量字段用分级色带，地类、线路等名称用唯一值。分类表能修改图例显示名、颜色和分级上限。</p>
+<p><b>复用</b>　点「另存样式」生成 .mystyle 文件。在相同几何类型的图层里「读取样式」。注意检查字段、分类值和波段是否一致。栅格的拉伸和伪彩色只改变显示。</p>)","palette","@mapPalette","美化 主题 配色 地图颜色 调色 样式 样式文件 填充 虚线 图案 黑白打印 颜色无障碍 分类");
+    intro("标注与地名微调",R"(
+<h2>先批量设定，再逐个微调</h2>
+<p><b>整层文字</b>　在左侧选图层，打开「样式与标注 → 标注」并选择标注字段。地名可用浅色光晕与深色文字，线要素可以沿线。数值可加单位、指定小数位数。数字优先级越高，越早参与自动避让。</p>
+<p>没看到文字时，请检查字段是否有值、可见比例尺、分组开关和空间是否足够。缩小字号或放大地图。练习工程「公交与街区」中的「片区地名」已配置好。</p>
+<h3>只改出图时的一条地名</h3>
+<ol><li>在地图按 Ctrl+P，选择排版格式，保持「标注」已勾选。点工具栏「调标注」。</li>
+<li>拖动主图里的文字。选中后用方向键微调，按住 Shift 可移动 10 格。双击或右击可改字、颜色、字号和旋转。移动较远时可以显示引线。</li>
+<li>选中后按 Delete 暂时隐藏。点画布下方「手工标注」可找回隐藏项、改字或恢复默认。按 Esc 结束操作。Ctrl+Z 可撤销。</li></ol>
+<p>这些修改只属于本页主图，属性表和其他地图保持原样。更换标注字段或更新要素后，请检查失效提示。手动放置优先，导出前请留意重叠和越界。</p>)","letter","@style","手工标注 引线 隐藏 找回 文字 避让 地名 排列 拖动 改字 注记 方向键 恢复");
+    intro("排版、图例与副图",R"(
+<h2>从屏幕地图到纸面</h2>
+<p>Ctrl+P 打开排版。选 PDF、排版 PNG 或 SVG，选择纸张、方向和模板。「图册」预留右侧图例，「大图」突出地图，「报告」留出说明，「双图」适合比较。换模板会重排元素，可以撤销。</p>
+<h3>改画面和比例</h3>
+<p>拖动图框可挪位置，拉边框可改大小。按住 Alt 暂停吸附。点「调整图内范围」后，在主图拖动平移、滚轮缩放，Esc 退出。需要 1∶25000 时在「出图比例」输入 25000。滚轮缩放会改回自由范围。比例按主图中心估算，打印时请选择实际大小。</p>
+<h3>编辑图例与文字</h3>
+<p>切到「图例」，勾选需要的条目，拖动排序，给条目改名。还可调整列数、字号、背景和透明度。文字放不下时可拉大图例框或精简条目。改变符号本身请回地图打开「样式与标注」。</p>
+<p>文本框可添加多段说明。双击元素编辑，按方向键微调，在「元素」页填写位置和尺寸。标注需单独点顶部「调标注」。</p>
+<h3>插入放大图或对照图</h3>
+<p>启用「副图」，在「元素」选副图来源。在主图上选中心可局部放大。选另一张地图可以对照同一地区。已保存立体视角时可点「平面与立体地形对照」，主图比例尺只适用于平面部分。</p>)","layout","@layout","图例 改名 版式 纸张 地图排版与输出 注记 文本框 比例尺 指北针 图廓 格网 地图插图 对照图 放大图");
+    intro("合订 PDF 与输出格式",R"(
+<h2>按用途选择文件</h2>
+<p><b>打印和报告</b>　用 PDF。栅格和立体插图的精细程度受 DPI 影响。屏幕试印先选低分辨率，再按交付要求提高。实际打印请关闭「适合纸张」等缩放。</p>
+<p><b>多张图放到一份 PDF</b>　每张地图先保存自己的布局，当前页可直接修改。Ctrl+P 点「合订 PDF」，勾选地图、调整页序、逐页预览。可以混用横竖方向和不同纸张。保存工程才能下次接着改。</p>
+<p><b>进一步美化</b>　用 SVG。矢量保留图形，地图中的地名转成轮廓，标题与图例文字可继续编辑。影像和立体图嵌为图片。若要改地名内容，优先在 MYGIS 排版里改好。</p>
+<p><b>发图片</b>　选「排版图片 · PNG」。用于其他 GIS 叠加时，选纯地图 GeoTIFF 或 PNG 加坐标文件，整套一起复制。纯地图仅输出显示效果，若要保留高程值或原波段，用栅格格式转换。</p>)","book","@layout","合订 PDF SVG 图册 多页 地图集 矢量图 交付 图片 输出格式 GeoTIFF 世界文件");
+    intro("立体地形与晕渲",R"(
+<h2>让地形起伏可见</h2>
+<p>打开练习地图，切换到上方「地形概览」，点「立体地形」。自己的数据请选择像元表示高度的栅格和波段。普通照片、分类编号和颜色通道无法直接提供海拔。</p>
+<ol><li>核对单位。文件未写明时，根据数据说明指定米、厘米或英尺等。先看 1×，地势平缓再试「推荐」或手动调大夸张。</li>
+<li>左键旋转，右键平移，滚轮缩放。移到地形上读高度。可选择等高线、光照和配色，也能把地图或影像铺在地表上。</li>
+<li>点「保存视角」后，可按 Ctrl+P 把它作为副图。也可以直接导出 PNG。想在平面地图上显示明暗起伏，点「加入二维晕渲」。</li></ol>
+<p>这里是 2.5D 高程表面。屏幕会降采样，夸张和观察角度改变外观。斜视图不能按平面比例尺量测。要分析起伏，请用原始高程栅格生成剖面、坡度或等高线。</p>)","cube","@relief","地形 山体 高程 高度 伪三维 立体视角 贴图 光照 DEM DSM 3D 2.5D 山体阴影");
     intro("练习 · 公交覆盖",R"(
 <h2>哪些地块离公交站超过 500 米？</h2>
 <p>打开「工程 → 打开练习地图」。在右侧搜索「盲区」。如果工具箱没显示，按 Ctrl+K。</p>
@@ -89,7 +155,7 @@ QVector<Page> pages() {
 <p>用加入、减去或交集组合多次查询。上面的预览会把符合条件的条数和最终的选择分开显示。选择只影响高亮，不会删除未选中的行。</p>)","select","@query","多条件 筛选 查询 取交集 属性选择 空间选择");
     intro("练习 · 影像和 NDVI",R"(
 <h2>从多波段影像到植被指数</h2>
-<p>练习地图的图层列表靠下有一幅多光谱图。右击它并选择「仅显示当前图层」。打开「样式」选择 RGB，调整波段和对比度。练习影像四个波段依次为红、绿、蓝、近红外。</p>
+<p>在「公交与街区」展开「地形与影像」，右击多光谱影像选择「只看所选」。打开「样式与标注」选择 RGB，调整波段和对比度。练习影像四个波段依次为红、绿、蓝、近红外。</p>
 <ol><li>搜索 NDVI，输入和参考都选多光谱影像。</li>
 <li>将 A 设为近红外第 4 波段，B 设为红光第 1 波段，运行并选择新的文件名。</li>
 <li>按 F6 查看像元统计。用「按面裁剪影像」提取一个区域，或「分区统计」求每个地块的平均值。</li></ol>
@@ -100,7 +166,7 @@ QVector<Page> pages() {
 <p>ENVI 数据请把 .hdr 和同名像元文件放在一起，打开任意一个。输出 ENVI 时请保留成套文件。BSQ 按波段、BIL 按行、BIP 按像元排列。</p>
 <p>用「栅格格式转换」选择输出类型。要保留数值用于后续分析，建议选择 GeoTIFF 和原数据类型。PNG、JPEG 常做展示用，转为 8 位可能不可逆。多个文件可用「批量转换」。</p>
 <h3>高程 DEM</h3>
-<p>右击练习地图中的高程数据选择「仅显示当前图层」。在工具箱搜索「山体阴影」，运行后调低图层不透明度，也可以提取等高线。</p>
+<p>在左侧找到高程 DEM，按住 Alt 点击它的勾选框，完成后点「恢复原状」。在工具箱搜索「山体阴影」，运行后调低图层不透明度，也可以提取等高线。</p>
 <p>先核对高程单位，尽量使用适合当地的米制投影。高程连续数据重采样可用双线性，土地类别等离散数据请用最近邻。</p>)","layers","convert","ENVI 栅格转换 hdr dat BSQ BIL BIP");
     intro("练习 · 高程剖面",R"(
 <h2>沿一条线看地势变化</h2>
@@ -149,7 +215,9 @@ QVector<Page> pages() {
 <p>Ctrl+I　添加数据　　　 Ctrl+O　打开工程</p>
 <p>Ctrl+N　新建工程　　　 Ctrl+S　保存工程</p>
 <p>Ctrl+Shift+S　另存工程　Ctrl+E　导出图层</p>
-<p>Ctrl+P　地图输出　　　 Ctrl+K　搜索分析工具</p>
+<p>Ctrl+P　地图排版　　　 Ctrl+K　搜索工具与需求</p>
+<p>Ctrl+Tab　下一张地图　 Ctrl+Shift+Tab　上一张地图</p>
+<p>Alt + 单击图层勾选框　只看所选或恢复</p>
 <p>F6　属性表或像元统计　F2　重命名图层</p>
 <p>Ctrl+Z　撤销　　　　　Ctrl+Y　重做</p>
 <p>Ctrl+J　定位到选择　　 Ctrl+Shift+A　清空选择</p>
@@ -159,32 +227,29 @@ QVector<Page> pages() {
 <p>Ctrl+D　收藏当前位置　 Alt+← / →　切换视图</p>
 <p>F1　打开本帮助</p>)","help");
     intro("关于 MYGIS",QString(R"(
-<h2>MYGIS 2.0</h2>
+<h2>MYGIS 2.1</h2>
 <p>从一份大学 GIS 课程设计出发，保留最初想解决的公交可达性问题，也让第一次接触空间数据的人能画图、计算和输出结果。</p>
 <p>版本 %1　·　Qt %2　·　GDAL %3</p>
 <p>本地运行，不需要注册账号。练习数据由程序生成，地名和测量值仅供学习。请依据数据精度核实分析结果。</p>
 <p>随软件提供的第三方组件及许可说明见发行包中的 notices 目录。</p>)")
           .arg(QApplication::applicationVersion(),qVersion(),gdalVersion()),"info");
-    for(const auto& t:catalog()) {
+    QHash<QString,QString> groups;
+    for(const auto& group:toolCategories())for(const auto& id:group.tools)groups.insert(id,group.label);
+    for(const auto* set:{&catalog(),&mapCommands()})for(const auto& t:*set) {
         QString article="<h2>"+t.name.toHtmlEscaped()+"</h2><p>"+t.description.toHtmlEscaped()+"</p>";
         if(!t.note.isEmpty())article+="<p>"+t.note.toHtmlEscaped()+"</p>";
-        QString target;
-        switch(t.domain){
-        case Domain::Vector:target="矢量分析";break;
-        case Domain::Raster:target="遥感与地形";break;
-        case Domain::Bridge:target="矢量与栅格";break;
-        case Domain::Workflow:target="工作流程";break;
+        article+="<h3>在哪里找到它</h3><p>按 Ctrl+K 搜索「"+t.name.toHtmlEscaped()+"」，或在「工具分类」下展开「"+groups.value(t.id).toHtmlEscaped()+"」。</p>";
+        for(const auto& path:taskPaths())for(const auto& step:path.steps)if(step.id==t.id){
+            article+="<p><b>"+path.title.toHtmlEscaped()+"</b>　"+step.instruction.toHtmlEscaped()+"</p>";
         }
-        article+="<h3>在哪里找到它</h3><p>按 Ctrl+K 搜索「"+t.name.toHtmlEscaped()+"」，或直接点下方的打开按钮。";
-        article+="</p><p>工具箱分组　"+target+"</p>";
         intro(t.name,article,t.icon,t.id,t.keywords+" "+t.id);
     }
     return result;
 }
 }
 
-QString guide(QWidget* host) {
-    QDialog dialog(host);dialog.setWindowTitle("MYGIS 帮助");
+QString guide(QWidget* host,const QString& topic) {
+    QDialog dialog(host);dialog.setObjectName("mygisGuide");dialog.setWindowTitle("MYGIS 帮助");
     dialog.resize(qMin(912,dialog.screen()->availableGeometry().width()-68),
                   qMin(670,dialog.screen()->availableGeometry().height()-64));
     auto* body=column(&dialog,18,13);
@@ -202,7 +267,7 @@ QString guide(QWidget* host) {
     split->addWidget(article,1);
     auto* footer=row();
     auto* count=text({},"muted");footer->addWidget(count);footer->addStretch();
-    auto* close=button("回到地图");
+    auto* close=button(topic.isEmpty()?"回到地图":"回到操作");
     auto* open=button({}, "right","primary");
     for(auto* b:{close,open}){b->setAutoDefault(false);footer->addWidget(b);}
     body->addLayout(footer);
@@ -220,7 +285,7 @@ QString guide(QWidget* host) {
         const auto& page=all[item->data(Qt::UserRole).toInt()];
         article->setHtml("<style>body{color:#2e484d}h2{color:#126e64;font-size:19px}h3{font-size:15px;color:#193940}p,li{font-size:14px;line-height:157%;margin:11px 0}</style>"+page.html);
         action=page.action;
-        if(names.contains(action)){
+        if(topic.isEmpty()&&names.contains(action)){
             QString name=names[action];
             open->setText(name.startsWith("打开")?name:"打开"+name);open->show();
         }
@@ -249,7 +314,23 @@ QString guide(QWidget* host) {
     QObject::connect(close,&QPushButton::clicked,&dialog,&QDialog::reject);
     QObject::connect(open,&QPushButton::clicked,&dialog,&QDialog::accept);
     QObject::connect(menu,&QListWidget::itemActivated,&dialog,[&]{if(open->isVisible())dialog.accept();});
-    search({});find->setFocus();
+    search({});
+    if(!topic.isEmpty()){
+        for(int i=0;i<menu->count();++i){
+            auto* item=menu->item(i);
+            if(all[item->data(Qt::UserRole).toInt()].title==topic){menu->setCurrentRow(i);menu->scrollToItem(item);break;}
+        }
+    }
+    find->setFocus();
     return dialog.exec()==QDialog::Accepted?action:QString{};
 }
+QToolButton* contextHelp(QWidget* dialog,std::function<QString()> topic){
+    auto* open=tool("help",{},"查看当前操作的离线帮助  F1");
+    open->setObjectName("contextHelp");open->setShortcut(QKeySequence(Qt::Key_F1));
+    QObject::connect(open,&QToolButton::clicked,dialog,[dialog,topic=std::move(topic)]{guide(dialog,topic());});
+    return open;
 }
+QToolButton* contextHelp(QWidget* dialog,const QString& topic){
+    return contextHelp(dialog,[topic]{return topic;});
+}
+} // namespace mygis
