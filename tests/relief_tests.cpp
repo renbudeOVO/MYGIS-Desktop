@@ -155,6 +155,20 @@ void fieldMap(const QString& dir,const QString& out){
         saveLayoutTemplate(layout,folder+"/地形对照.mylayout");
     }
     CHECK(result.warnings.isEmpty()&&!result.spots.isEmpty());
+    if(qEnvironmentVariableIsSet("MYGIS_STRESS")){
+        auto grid=readRelief(base.image,1,"m",600);
+        auto draped=grid;drapeRelief(draped,base,nullptr,&reopened,1250);
+        CHECK(!draped.texture.isNull());
+        QElapsedTimer clock;clock.start();int frame=0;
+        while(clock.elapsed()<30000||frame<40){
+            ++frame;pose.rotation=(frame*7)%360;pose.elevation=18+((frame*3)%54);
+            pose.light=(frame*13)%360;pose.vertical=1.+(frame%20)*.1;
+            pose.night=(frame/25)%2;pose.contours=(frame/19)%2;
+            auto image=renderRelief((frame/10)%2?grid:draped,pose,{960,640},frame%16!=0);
+            CHECK(!image.image.isNull()&&image.triangles>2000);
+        }
+        printf("Fuji stress: %d frames in %lld ms with drape, rotation, lighting, contours and full redraws\n",frame,clock.elapsed());
+    }
 }
 void fuji(const QString& out) {
     const auto dir=qEnvironmentVariable("MYGIS_PUBLIC_FIXTURES")+"/DEM/";

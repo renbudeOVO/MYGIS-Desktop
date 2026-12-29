@@ -2,6 +2,8 @@
 #include "ui/widgets.h"
 #include "ui/jobs.h"
 #include "ui/layout_canvas.h"
+#include "ui/layout_check_dialog.h"
+#include <QScrollBar>
 #include "ui/compact_fields.h"
 #include "ui/label_dialog.h"
 #include "ui/template_dialog.h"
@@ -140,7 +142,9 @@ class Editor final:public QDialog{
     int revision=0;
     bool syncing=true,working=false;
     QSpinBox* targetScale;
-    QPushButton *book,*areas;
+    QPushButton *book,*areas,*inspect;
+    QVector<LayoutCheck> checks;
+    QImage proof;
     QStringList lastWarnings;
     QString lastError;
     QRectF displayed;
@@ -175,6 +179,7 @@ class Editor final:public QDialog{
         save->setEnabled(!busy()&&lastError.isEmpty());
         book->setEnabled(!busy()&&lastError.isEmpty()&&!opt.plain);
         areas->setEnabled(!busy()&&lastError.isEmpty()&&!opt.plain);
+        inspect->setEnabled(!busy()&&lastError.isEmpty()&&!opt.plain&&!proof.isNull());
     }
     void request(){
         ++revision;
@@ -229,6 +234,10 @@ class Editor final:public QDialog{
         working=false;auto sample=watcher.result();
         if(sample.revision!=revision){if(!pending.isActive())pending.start(0);return;}
         lastError=sample.error;lastWarnings=sample.result.warnings;
+        proof=sample.result.image;checks=sample.result.checks;
+        auto observations=std::count_if(checks.cbegin(),checks.cend(),[](const auto& c){return c.level!=CheckLevel::Optional;});
+        inspect->setText(observations?QString("排版检查 · %1").arg(observations):QString("排版检查"));
+        inspect->setIcon(icon(observations?"info":"check",observations?"#a15411":"#08796c"));
         if(!lastError.isEmpty())status->setText("预览失败，检查范围和可见图层。");
         else{
             displayed=sample.result.mapView;
@@ -638,6 +647,7 @@ class Editor final:public QDialog{
         targetScale->setValue(opt.targetScale);
         findChild<QWidget*>("ratioRow")->setVisible(!opt.plain);
         bool layout=!opt.plain;
+        inspect->setVisible(layout);
         paper->setVisible(layout);orientation->setVisible(layout);decoration->setVisible(layout);
         tabs->setTabEnabled(1,layout);tabs->setTabEnabled(2,layout);
         findChild<QWidget*>("pageColors")->setVisible(layout);
@@ -697,6 +707,23 @@ class Editor final:public QDialog{
             }
         }else tabs->setCurrentIndex(0);
         canvas->setPage(opt,focus);
+    }
+    void inspectPrint(){
+        if(busy()||opt.plain||proof.isNull())return;
+        auto target=reviewSheet(this,opt,checks,proof);
+        if(target.isEmpty())return;
+        stopModes();
+        if(target=="marks"){
+            if(manageMarks->isVisible())manageMarks->click();
+            else if(adjustMarks->isEnabled())adjustMarks->setChecked(true);
+        }else if(target=="dpi")dpi->setFocus();
+        else if(target=="page"){
+            tabs->setCurrentIndex(0);selected->setFocus();
+            if(auto* scroll=qobject_cast<QScrollArea*>(tabs->currentWidget()))scroll->ensureWidgetVisible(selected);
+        }else{
+            select(target,true);
+            if(auto* scroll=qobject_cast<QScrollArea*>(tabs->currentWidget()))scroll->verticalScrollBar()->setValue(0);
+        }
     }
     void exportFile(){
         if(busy()||!lastError.isEmpty())return;
@@ -794,6 +821,10 @@ public:
                 change([&]{opt.labelEdits=*result;});
         });
         feedback=new PageHint;detail->addWidget(feedback,1);
+        inspect=button("排版检查","check");inspect->setObjectName("inspectSheet");
+        inspect->setToolTip("核对文字、图例、标注、遮挡与对比度，可定位到相应元素。");
+        detail->addWidget(inspect);
+        connect(inspect,&QPushButton::clicked,this,[this]{inspectPrint();});
         connect(snap,&QCheckBox::toggled,canvas,&LayoutCanvas::setSnap);
         connect(in,&QToolButton::clicked,this,[this]{canvas->zoom(1.25);});
         connect(out,&QToolButton::clicked,this,[this]{canvas->zoom(.8);});

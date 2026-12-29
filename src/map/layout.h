@@ -54,9 +54,15 @@ struct LegendRow {
     QUuid layer;
     LegendEntry entry;
 };
+enum class CheckLevel { Drawing, Review, Optional };
+struct LayoutCheck {
+    QString target,message;
+    CheckLevel level=CheckLevel::Review;
+};
 struct LayoutResult {
     QImage image;
     QStringList warnings;
+    QVector<LayoutCheck> checks;
     QVector<LegendRow> rows;
     QRectF mapView;
     QVector<LabelSpot> spots;

@@ -52,6 +52,7 @@ add_library(mygis_core STATIC
   src/analysis/route.cpp
   src/analysis/raster_convert.cpp
   src/map/layout.cpp
+  src/map/layout_check.cpp
   src/map/layout_settings.cpp
   src/map/layout_template.cpp
   src/map/series.cpp
@@ -95,6 +96,7 @@ add_library(mygis_ui STATIC
   src/ui/window_route.cpp
   src/ui/guide.cpp
   src/ui/layout_dialog.cpp
+  src/ui/layout_check_dialog.cpp
   src/ui/template_dialog.cpp
   src/ui/label_dialog.cpp
   src/ui/book_dialog.cpp

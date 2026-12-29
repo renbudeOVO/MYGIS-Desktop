@@ -94,6 +94,28 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
     LayoutCache plateCache;auto flat=layoutSample(land,overview,1260,&plateCache);
     CHECK(plateCache.plate.image.width()>340&&plateCache.plate.camera.vertical==4);
     CHECK(flat.image==layoutSample(land,overview,1260,&plateCache).image);
+    CHECK(std::none_of(flat.checks.cbegin(),flat.checks.cend(),[](const LayoutCheck& i){
+        if(i.level!=CheckLevel::Optional)fprintf(stderr,"Unexpected check: %s\n",qPrintable(i.message));
+        return i.level!=CheckLevel::Optional;
+    }));
+    auto messy=overview;
+    messy.title=QString("山地与河谷").repeated(38);
+    messy.fonts["title"].color="#eeeeee";
+    messy.fonts["title"].size=32;
+    messy.positions["north"]={155,235,65,65};messy.positions["scale"]={135,238,205,64};
+    messy.notes.append(LayoutNote{"text-draft","双击输入文字"});
+    messy.byline.clear();messy.legendColor=QColor("#1d383f");
+    const auto flawed=layoutSample(land,messy,1260,&plateCache);
+    auto reports=[&](QString key,CheckLevel level){
+        return std::any_of(flawed.checks.cbegin(),flawed.checks.cend(),[&](const LayoutCheck& item){
+            return item.target==key&&item.level==level;
+        });
+    };
+    CHECK(reports("title",CheckLevel::Drawing)&&reports("title",CheckLevel::Review));
+    CHECK(reports("north",CheckLevel::Review)&&reports("text-draft",CheckLevel::Review));
+    CHECK(reports("legend",CheckLevel::Review)&&reports("byline",CheckLevel::Optional));
+    CHECK(!flawed.warnings.isEmpty()&&flawed.checks.size()>flawed.warnings.size());
+    CHECK(layoutSample(land,overview,1260,&plateCache).image==flat.image);
     auto compactKey=overview;compactKey.wideRamp=false;
     CHECK(!readLayout(layoutJson(compactKey)).wideRamp);
     CHECK(!readLayoutTemplate(makeLayoutTemplate(compactKey)).style.wideRamp);

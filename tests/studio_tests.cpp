@@ -123,6 +123,7 @@ void verifyTools(){
         CHECK(ids.contains(step.id)&&!step.instruction.isEmpty());
     const QList<QPair<QString,QString>> requests={
         {"我想按区县出图","@layout"},{"每个面一页","@layout"},{"复用版式","@layout"},
+        {"图例放不下怎么办","@layout"},{"标注重叠","@layout"},{"打印前检查","@layout"},
         {"我想知道哪些地块离车站远","farther"},{"每个村离最近的医院多远","nearest"},
         {"想在图上改一个地名","@layout"},{"怎么做一个带引线的标注","@layout"},{"地形立体插图","@layout"},
         {"把三张地图合订成一份 PDF","@layout"},{"打印成SVG","@layout"},{"局部放大图","@layout"},
@@ -398,6 +399,32 @@ void layoutTest(QWidget* host,Project scene,const QString& file){
         child<QLineEdit>(d,"layoutSubtitle")->setText("沿江街区的公交网络与轨道接驳");
         child<QLineEdit>(d,"layoutByline")->setText("青屿湾练习工程   /   虚构城市示例");
         waitLayout(d);shot(d,"layout");
+        auto* inspect=child<QPushButton>(d,"inspectSheet");CHECK(inspect->isEnabled());
+        inside([](QDialog* popup){
+            CHECK(popup->objectName()=="sheetReview");shot(popup,"check-clean");
+            named(popup,"返回排版")->click();
+        });
+        inspect->click();CHECK(problemSeen.isEmpty());
+        auto* headline=child<QLineEdit>(d,"layoutTitle");
+        auto* byline=child<QLineEdit>(d,"layoutByline");
+        auto* legendOn=child<QCheckBox>(d,"layoutHasLegend");
+        auto oldTitle=headline->text(),oldSource=byline->text();
+        headline->setText(QString("青屿湾跨江出行换乘与公共交通线路规划图").repeated(5));
+        byline->clear();legendOn->setChecked(false);waitLayout(d);
+        inside([](QDialog* popup){
+            auto* gray=child<QCheckBox>(popup,"proofGray");
+            CHECK(!gray->isChecked());gray->click();
+            shot(popup,"check-sheet");
+            for(auto* button:popup->findChildren<QPushButton*>()){
+                if(button->property("action").toString()=="locate-title"){button->click();return;}
+            }
+            CHECK(false);
+        });
+        inspect->click();CHECK(problemSeen.isEmpty());
+        CHECK(tabs->currentIndex()==1&&child<QComboBox>(d,"layoutElement")->currentData()=="title");
+        CHECK(!child<QCheckBox>(d,"pageGrayscale")->isChecked());
+        tabs->setCurrentIndex(0);headline->setText(oldTitle);byline->setText(oldSource);
+        legendOn->setChecked(true);waitLayout(d);
         checkGuide(d,"排版、图例与副图","help-layout");
         inside([](QDialog* t){
             CHECK(t->objectName()=="templateDialog");
@@ -693,6 +720,33 @@ void windowTest(const QString& file){
     list->command("redo");ready(w);CHECK(tabs->count()==3);
     list->command("undo");ready(w);
     w.resize(1040,680);ready(w);shot(&w,"compact");
+    if(qEnvironmentVariableIsSet("MYGIS_STRESS")){
+        QVector<Project> snapshots{w.state()};
+        for(int i=0;i<20;++i){
+            tabs->setCurrentIndex(i%2);
+            auto& state=w.state();
+            auto group=state.groups.at((i/2)%state.groups.size()).id;
+            list->manage("toggleGroup",group,{},-1);
+            snapshots.append(w.state());
+        }
+        for(int i=19;i>=0;--i){
+            list->command("undo");
+            for(int j=0;j<2;++j)CHECK(mapAt(w.state(),j).groups==mapAt(snapshots.at(i),j).groups);
+        }
+        tabs->setCurrentIndex(0);ready(w);
+        const auto roundtrip=QFileInfo(file).absoluteDir().filePath("连续撤销.mygis");
+        saveProject(w.state(),roundtrip);auto reloaded=readProject(roundtrip);
+        for(int j=0;j<2;++j){
+            const auto& original=mapAt(snapshots.first(),j);
+            const auto& result=mapAt(reloaded,j);
+            CHECK(result.groups==original.groups&&result.mapId==original.mapId);
+            CHECK(result.printLayout==original.printLayout&&result.relief==original.relief);
+            CHECK(result.layers.size()==original.layers.size());
+            for(int k=0;k<result.layers.size();++k)
+                CHECK(result.layers.at(k).id==original.layers.at(k).id&&result.layers.at(k).shown()==original.layers.at(k).shown());
+        }
+        puts("20 cross-map group changes undone, saved, reopened and compared.");
+    }
     w.hide();
 }
 void run(QApplication& app){

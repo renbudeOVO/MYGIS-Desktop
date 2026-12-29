@@ -1,5 +1,6 @@
 #include "map/layout.h"
 #include "map/symbols.h"
+#include "map/layout_check.h"
 #include "core/geo.h"
 #include "core/context.h"
 #include "core/maps.h"
@@ -36,9 +37,15 @@ struct Page {
     QVector<LegendRow> rows,entries;
     QString crs,insetTitle;
     QStringList warnings;
+    QVector<LayoutCheck> checks;
+    QMap<QString,QRectF> textBounds;
     QColor accent,ink,paper,legendColor;
     bool direct=false;
-    void warning(const QString& s){if(!warnings.contains(s))warnings<<s;}
+    void warning(const QString& s,const QString& key){
+        if(!warnings.contains(s))warnings<<s;
+        for(const auto& item:std::as_const(checks))if(item.target==key&&item.message==s)return;
+        checks.append(LayoutCheck{key,s,CheckLevel::Drawing});
+    }
     bool shown(const QString& key)const{return rects.contains(key);}
 };
 struct Colors {QColor accent,ink,paper,legend;};
@@ -163,12 +170,12 @@ void prepareInset(Page& p,const Project& project,const Layout& o,LayoutCache* ca
             p.plate=terrainPlate(*map,p.secondarySize);
             if(cache){cache->plate=p.plate;cache->terrainKey=key;}
         }
-        if(p.plate.assumedMetres)p.warning("立体插图未标注高度单位，暂按米换算。建议核对并重新保存视角。");
+        if(p.plate.assumedMetres)p.warning("立体插图未标注高度单位，暂按米换算。建议核对并重新保存视角。","inset");
         if(o.locator){
-            if(p.main.crs.isEmpty())p.warning("主图缺少坐标系，无法绘制立体插图的高程来源范围。");
+            if(p.main.crs.isEmpty())p.warning("主图缺少坐标系，无法绘制立体插图的高程来源范围。","inset");
             else{
                 p.detail.view=Transform(p.plate.crs,p.main.crs)(p.plate.extent);
-                if(!p.detail.view.intersects(p.drawn.view))p.warning("立体插图数据与主图范围不相交。");
+                if(!p.detail.view.intersects(p.drawn.view))p.warning("立体插图数据与主图范围不相交。","inset");
                 if(p.detail.view.contains(p.drawn.view))p.detail.view={};
             }
         }
@@ -257,15 +264,15 @@ Page prepare(const Project& scene,const Layout& o,int edge,LayoutCache* cache=nu
         p.main.view.moveCenter(c);
         if(!p.main.view.isValid()||!std::isfinite(w))problem("指定的比例尺超出地图范围。");
         if(!p.main.view.intersects(allBounds(p.main)))
-            p.warning("当前比例的主图范围没有覆盖可见图层，请调整图内范围。");
+            p.warning("当前比例的主图范围没有覆盖可见图层，请调整图内范围。","map");
     }
     p.drawn.view=fitBounds(p.main.view,p.primarySize);
     if(!o.plain)prepareInset(p,scene,o,cache);
     if(!direct)p.drawn=drawFrame(p.main,o,frameOptions(p,o,false),cache,false);
     const auto& annotations=p.drawn.annotation;
-    if(annotations.stale)p.warning(QString("%1 条手工标注对应的要素已改变，本次忽略。").arg(annotations.stale));
-    if(annotations.outside)p.warning(QString("%1 条手工标注超出主图，未能绘制。").arg(annotations.outside));
-    if(annotations.overlaps)p.warning(QString("%1 条手工标注与其他文字或版面元素重叠，请检查。").arg(annotations.overlaps));
+    if(annotations.stale)p.warning(QString("%1 条手工标注对应的要素已改变，本次忽略。").arg(annotations.stale),"marks");
+    if(annotations.outside)p.warning(QString("%1 条手工标注超出主图，未能绘制。").arg(annotations.outside),"marks");
+    if(annotations.overlaps)p.warning(QString("%1 条手工标注与其他文字或版面元素重叠，请检查。").arg(annotations.overlaps),"marks");
     p.crs=scene.crs.isEmpty()?"未定义坐标系":crsId(scene.crs);
     return p;
 }
@@ -275,7 +282,7 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
     p.save();p.translate(rect.topLeft());
     rounded(p,{0,0,rect.width(),rect.height()},tint(page.legendColor,o.legendOpacity),o.preset=="edge"?5:0);
     const auto n=int(page.entries.size());
-    if(n==0){page.warning("图例为空，可取消显示图例或勾选条目。");p.restore();return;}
+    if(n==0){page.warning("图例为空，可取消显示图例或勾选条目。","legend");p.restore();return;}
     const bool heading=!o.legendTitle.trimmed().isEmpty();
     const double margin=std::min(14.,rect.width()*.065);
     double top=heading?std::max(38.,o.legendSize+24.):margin;
@@ -283,7 +290,7 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
         p.setPen(page.accent);p.setFont(fontAt(o.legendSize+3.,true));
         const auto headingText=page.shown("inset")&&o.insetTerrain&&o.legendTitle=="图例"?QStringLiteral("主图图例"):o.legendTitle;
         auto title=p.fontMetrics().elidedText(headingText,Qt::ElideRight,int(rect.width()-margin*2));
-        if(title!=headingText)page.warning("图例标题过长，已省略末尾。");
+        if(title!=headingText)page.warning("图例标题过长，已省略末尾。","legend");
         p.drawText(QRectF(margin,3,rect.width()-margin*2,top-6),Qt::AlignVCenter|Qt::AlignLeft,title);
         p.setPen(QPen(tint(page.accent,.36),.8));p.drawLine(QPointF(margin,top-2),QPointF(rect.width()-margin,top-2));
         top+=5;
@@ -293,7 +300,7 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
     int columns=o.columns?std::clamp(o.columns,1,maxColumns):
         std::clamp(int((rect.width()-margin)/(o.counts?195.:166.)),1,maxColumns);
     columns=std::min(columns,n);
-    if(o.columns>maxColumns)page.warning("图例框宽度不足，已减少列数。");
+    if(o.columns>maxColumns)page.warning("图例框宽度不足，已减少列数。","legend");
     auto fontSize=o.legendSize;
     auto caption=[&](const LegendEntry& entry){
         QString name=entry.text;
@@ -325,14 +332,14 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
     // export if the requested size cannot display the complete legend.
     if(!o.columns&&maxH<required*fontSize*o.legendGap)
         fontSize=std::max(9.,std::min(fontSize,std::floor(maxH/required/o.legendGap)));
-    if(fontSize+1<o.legendSize)page.warning("已缩小图例字号。可拉高图例、增加列数或减少条目。");
+    if(fontSize+1<o.legendSize)page.warning("已缩小图例字号。可拉高图例、增加列数或减少条目。","legend");
     const double step=fontSize*o.legendGap;
     const int capacity=std::max(1,int(maxH/step));
     int rows=std::min(capacity,required);
     const double nominal=(rect.width()-margin*2+9)/columns;
     const int total=rows*columns;
     const bool over=n>total;
-    if(over)page.warning(QString("图例放不下 %1 项。请拉高图例、增加列数或隐藏不需要的条目。").arg(n-total+1));
+    if(over)page.warning(QString("图例放不下 %1 项。请拉高图例、增加列数或隐藏不需要的条目。").arg(n-total+1),"legend");
 
     // Read down a column. Keep a heading with its first symbol whenever the
     // existing rectangle allows it, without dropping entries to gain space.
@@ -445,7 +452,7 @@ void drawLegend(QPainter& p,Page& page,const Layout& o){
         p.setPen(e.kind==-1?page.accent:page.ink);
         double span=std::max(10.,width-dx-9);
         auto label=p.fontMetrics().elidedText(name,Qt::ElideRight,int(span));
-        if(label!=name)page.warning("部分图例文字过长，可改名或加宽图例框。");
+        if(label!=name)page.warning("部分图例文字过长，可改名或加宽图例框。","legend");
         p.drawText(QRectF(x+dx,y-spacing/2.,span,spacing),Qt::AlignLeft|Qt::AlignVCenter,label);
     }
     p.restore();
@@ -517,7 +524,7 @@ void grid(QPainter& p,const Page& page,const Layout& o){
 
 void north(QPainter& p,Page& page,const Layout& o){
     if(!page.shown("north"))return;
-    if(!page.drawn.trueNorth){page.warning("无法在当前中心点确定真北方向，已省略指北针。");return;}
+    if(!page.drawn.trueNorth){page.warning("无法在当前中心点确定真北方向，已省略指北针。","north");return;}
     const auto a=page.rects.value("north");const auto angle=*page.drawn.trueNorth;
     p.save();p.translate(a.center());const auto k=std::min(a.width(),a.height())/70.;p.scale(k,k);
     p.setBrush(tint(page.paper,.90));p.setPen(Qt::NoPen);p.drawEllipse(QPointF{},34,34);
@@ -540,7 +547,7 @@ void scaleBar(QPainter& p,Page& page,const Layout& o){
     auto m=page.map;
     double step=page.drawn.metersPerPixel*page.primarySize.width()/m.width();
     if(!std::isfinite(step)||step<=0){
-        if(o.scale)page.warning("未获得中心点比例，已省略比例尺。");
+        if(o.scale)page.warning("未获得中心点比例，已省略比例尺。","scale");
         return;
     }
     page.denominator=step*page.units.width()/sheetMM(o).width()*1000.;
@@ -559,7 +566,7 @@ void scaleBar(QPainter& p,Page& page,const Layout& o){
     if(o.ratio){
         auto ratio=QString(o.insetTerrain&&o.inset?"主图约 1 ∶ %1":"约 1 ∶ %1").arg(QLocale(QLocale::Chinese).toString(qRound64(page.denominator)));
         p.setFont(fontAt(11));
-        if(p.fontMetrics().horizontalAdvance(ratio)>w-18)page.warning("比例尺框较窄，请检查数字比例。");
+        if(p.fontMetrics().horizontalAdvance(ratio)>w-18)page.warning("比例尺框较窄，请检查数字比例。","scale");
         p.drawText(QRectF(11,38,w-16,18),Qt::AlignLeft|Qt::AlignVCenter,ratio);
     }
     p.setPen(QPen(page.ink,1.2));
@@ -599,7 +606,7 @@ void drawText(QPainter& p,Page& page,const Layout& o,const QString& key,const QS
     p.setFont(fontAt(f.size,f.bold,f.family));p.setPen(ink);
     if(!wrap){
         content=p.fontMetrics().elidedText(content,Qt::ElideRight,int(bounds.width()));
-        if(content!=label.trimmed())page.warning("有文字超出框宽，已省略末尾。请放大文本框或减小字号。");
+        if(content!=label.trimmed())page.warning("有文字超出框宽，已省略末尾。请放大文本框或减小字号。",key);
     }
     if(key=="note"&&bounds.height()>=70){
         p.setFont(fontAt(13,true));p.setPen(page.accent);
@@ -612,7 +619,8 @@ void drawText(QPainter& p,Page& page,const Layout& o,const QString& key,const QS
         flags=(flags&~int(Qt::TextWordWrap))|Qt::TextWrapAnywhere;
         need=p.boundingRect(bounds,flags,content);
     }
-    if(need.height()>bounds.height()+.5)page.warning("有文字超出框高，请调整文本框或字号。");
+    if(need.height()>bounds.height()+.5)page.warning("有文字超出框高，请调整文本框或字号。",key);
+    page.textBounds[key]=box?page.rects.value(key):need.intersected(bounds);
     p.setClipRect(bounds,Qt::IntersectClip);
     p.drawText(bounds,flags,content);p.restore();
 }
@@ -656,7 +664,7 @@ void terrainInset(QPainter& p,Page& page,const Layout& o,QRectF area){
         std::max(20,int(area.width())-p.fontMetrics().horizontalAdvance(tail)-17));
     p.drawText(area.adjusted(6,area.height()-23,-6,-3),Qt::AlignCenter,title+tail);
     if(!o.insetTitle.trimmed().isEmpty()&&title!=page.insetTitle)
-        page.warning("地形插图标题过长，已省略部分文字。");
+        page.warning("地形插图标题过长，已省略部分文字。","inset");
     p.restore();
 }
 void inset(QPainter& p,Page& page,const Layout& o){
@@ -670,7 +678,7 @@ void inset(QPainter& p,Page& page,const Layout& o){
             if(!where.intersects(area)){
                 p.setPen(QPen(page.accent,1.15,Qt::DashLine));
                 p.drawLine(connector(where,area));
-            }else page.warning("副图盖住了局部范围框。可移动副图或更换放大位置。");
+            }else page.warning("副图盖住了局部范围框。可移动副图或更换放大位置。","inset");
             p.restore();
         }
     }
@@ -817,8 +825,10 @@ LayoutResult layoutSample(const Project& scene,const Layout& o,int edge,LayoutCa
     auto page=prepare(scene,o,edge,cache);
     LayoutResult result;
     result.image=compose(page,o);result.warnings=page.warnings;
+    result.checks=page.checks;
     result.rows=page.rows;result.mapView=page.drawn.view;result.denominator=page.denominator;
     if(!o.plain){
+        result.checks+=inspectPaper(o,page.entries,page.textBounds,page.paper,page.ink,page.accent,page.legendColor);
         const auto sx=page.map.width()/page.primarySize.width();
         const auto sy=page.map.height()/page.primarySize.height();
         auto transform=[&](QPointF pt){return page.map.topLeft()+QPointF(pt.x()*sx,pt.y()*sy);};
