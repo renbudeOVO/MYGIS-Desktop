@@ -1,5 +1,6 @@
 #pragma once
 #include <QFrame>
+#include <QUuid>
 #include <QVector>
 #include <QString>
 #include <QStringList>
@@ -43,6 +44,7 @@ public:
     void showGroup(int index);
 signals:
     void open(QString id);
+    void chooseLayer(QUuid layer);
     void closePane();
 };
 }

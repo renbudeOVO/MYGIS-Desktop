@@ -224,6 +224,7 @@ void MainWindow::signalsAndKeys() {
         changeLayer("图层不透明度",[v](Layer& l){l.opacity=v;},1);
     });
     connect(tools,&Toolbox::open,this,&MainWindow::openTool);
+    connect(tools,&Toolbox::chooseLayer,this,[this](QUuid id){setActive(id);layers->revealActive();});
     connect(tools,&Toolbox::closePane,this,[this]{showTools(false);});
     connect(table,&AttributePane::closePane,table,&QWidget::hide);
     connect(table,&AttributePane::mark,this,[this](QUuid id,QVector<int> rows){select(id,rows);});

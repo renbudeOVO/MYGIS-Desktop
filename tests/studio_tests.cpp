@@ -17,6 +17,7 @@
 #include "ui/dialogs.h"
 #include "ui/layers.h"
 #include "ui/tool_finder.h"
+#include "ui/task_data.h"
 #include "ui/widgets.h"
 #include "ui/window.h"
 #include <QApplication>
@@ -85,6 +86,9 @@ void verifyTools(){
     for(const auto& path:taskPaths())for(const auto& step:path.steps)
         CHECK(ids.contains(step.id)&&!step.instruction.isEmpty());
     const QList<QPair<QString,QString>> requests={
+        {"用高程画等高线","contours"},{"给高程加个山体阴影","hillshade"},{"画条高程剖面","profile"},
+        {"学校点的热力图","density"},{"把 SHP 转成 GeoJSON","@export"},{"把图层分组","@newGroup"},
+        {"导出带图例的PDF","@layout"},{"打包给别人","@pack"},{"图层对不上","@info"},{"想从 A 走到 B 怎么走","route"},
         {"给河流周围画500米的圈","buffer"},{"我想美化地图","@mapPalette"},{"把县界外的路切掉","clip"},{"Excel 坐标变点","@import"},
         {"统计各区有多少学校","count"},{"高程哪里陡","slope"},{"栅格如何转换投影","rproject"},
         {"把山变成立体地形","@relief"},{"找附近的医院","nearby"},{"计算植被指数","ndvi"}};
@@ -298,6 +302,55 @@ void layoutTest(QWidget* host,Project scene,const QString& file){
     CHECK(!exportLayout(host,again,again.mapName)&&problemSeen.isEmpty());
 }
 
+void checkData(Project& p){
+    auto match=[&](QString id,QString name) {
+        auto hints=taskInputs(p,id);
+        CHECK(!hints.isEmpty()&&hints.first().name==name&&!hints.first().caution);
+    };
+    match("route","城市道路");match("terrain","高程 DEM");match("satellite","多光谱 RGB + 近红外");
+    match("near","公交站点");match("clip","城市地块");
+    auto copy=p;
+    copy.layers.clear();
+    CHECK(taskInputs(copy,"terrain").first().layer.isNull());
+    Layer photo;photo.raster=true;photo.name="家里照片";photo.image.bands=3;
+    photo.image.type="Byte";photo.image.georeferenced=true;photo.image.crs="EPSG:4326";
+    copy.layers<<photo;
+    CHECK(taskInputs(copy,"terrain").first().layer.isNull());
+    CHECK(taskInputs(copy,"satellite").first().layer.isNull());
+    copy.layers.first().image.bands=4;
+    const auto rgba=taskInputs(copy,"satellite").first();
+    CHECK(rgba.layer==photo.id&&rgba.caution&&rgba.hint.contains("透明"));
+    copy.layers.first().image.bands=1;
+    copy.layers.first().image.type="Float32";
+    CHECK(taskInputs(copy,"terrain").first().caution);
+    copy.layers.first().name="地形高程 DEM";
+    CHECK(!taskInputs(copy,"terrain").first().caution);
+    copy.layers.first().image.georeferenced=false;
+    CHECK(taskInputs(copy,"terrain").first().layer.isNull());
+    copy.layers.clear();
+    Toolbox tools(copy);tools.resize(286,608);tools.show();
+    QTest::qWait(30);
+    for(auto& t:taskPaths()){
+        child<QAbstractButton>(&tools,"path-"+t.id)->click();QTest::qWait(28);
+        for(auto& step:t.steps)CHECK(child<QAbstractButton>(&tools,"action-"+step.id)->isVisible());
+        if(t.id=="terrain"){
+            bool canImport=false,sample=false;
+            for(auto* b:tools.findChildren<QPushButton*>()){
+                canImport|=b->property("sourceAction")=="@import";
+                sample|=b->property("sourceAction")=="@sample";
+            }
+            CHECK(canImport&&sample);shot(&tools,"missing-dem");
+        }
+        tools.showGroup(0);QTest::qWait(25);
+    }
+    for(auto& g:toolCategories()){
+        tools.showGroup(1);QTest::qWait(18);
+        child<QAbstractButton>(&tools,"category-"+g.id)->click();QTest::qWait(22);
+        for(auto& id:g.tools)CHECK(child<QAbstractButton>(&tools,"action-"+id)->isVisible());
+    }
+    tools.hide();
+}
+
 void windowTest(const QString& file){
     MainWindow w;w.resize(1366,768);w.show();w.start({file},false);
     auto* tabs=child<QTabBar>(&w,"mapTabs");auto* list=child<LayersPane>(&w);
@@ -307,11 +360,27 @@ void windowTest(const QString& file){
     tools->showGroup(1);shot(&w,"categories");
     search->setText("每个区有多少学校");QTest::qWait(150);shot(&w,"search");
     CHECK(child<QAbstractButton>(tools,"action-count")->isVisible());
-    search->clear();tools->showGroup(0);
+    auto* star=child<QToolButton>(child<QAbstractButton>(tools,"action-count"),"favorite");
+    star->click();CHECK(QSettings().value("finder/pins").toStringList().contains("count"));
+    search->clear();tools->showGroup(2);QTest::qWait(40);
+    CHECK(child<QAbstractButton>(tools,"action-count")->isVisible());
+    child<QToolButton>(child<QAbstractButton>(tools,"action-count"),"favorite")->click();
+    CHECK(!QSettings().value("finder/pins").toStringList().contains("count"));
+    tools->showGroup(0);QTest::qWait(40);
     child<QAbstractButton>(tools,"path-clip")->click();shot(&w,"guide");tools->showGroup(0);
+    QTest::qWait(40);child<QAbstractButton>(tools,"path-route")->click();QTest::qWait(50);
+    auto* pick=child<QFrame>(tools,"taskInputs")->findChild<QPushButton*>();CHECK(pick&&pick->property("requestId")=="network");
+    const auto network=pick->property("layer").toUuid();CHECK(network==w.state().layers.at(6).id);
+    pick->click();QTest::qWait(80);CHECK(w.state().active==network&&tree->topLevelItem(1)->isExpanded());
+    shot(&w,"network");tools->showGroup(0);QTest::qWait(40);
+    child<QAbstractButton>(tools,"path-terrain")->click();QTest::qWait(60);
+    CHECK(child<QFrame>(tools,"taskInputs")->findChild<QPushButton*>()->property("layer").toUuid()==w.state().layers.last().id);
     const auto id=w.state().mapId;
     tabs->setCurrentIndex(1);ready(w);
     CHECK(w.state().mapIndex==1&&w.state().layers.size()==4);
+    QTest::qWait(50);
+    CHECK(child<QFrame>(tools,"taskInputs")->findChild<QPushButton*>()->property("layer").toUuid()==w.state().layers.last().id);
+    shot(&w,"terrain-guide");tools->showGroup(0);
     shot(&w,"hills");tabs->setCurrentIndex(0);ready(w);CHECK(w.state().mapId==id);
     auto* root=tree->topLevelItem(0);CHECK(root->childCount()==4);
     auto center=tree->visualItemRect(root).center();
@@ -346,7 +415,7 @@ void run(QApplication& app){
     verifyTools();
     auto p=sampleProject(tmp.path());auto file=tmp.filePath("青屿湾 · 练习地图.mygis");
     saveProject(p,file);
-    windowTest(file);
+    checkData(p);windowTest(file);
     QWidget host;host.show();
     styleTest(&host,p);
     paletteTest(&host,p,tmp.filePath("调色.mygis"));

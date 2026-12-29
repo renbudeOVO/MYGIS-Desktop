@@ -1,3 +1,4 @@
+#include "ui/task_data.h"
 #include "ui/tool_dialog.h"
 #include "ui/widgets.h"
 #include "ui/jobs.h"
@@ -166,7 +167,8 @@ QComboBox* ToolDialog::layerBox(bool raster,bool second) {
             if(poly)score+=12;
             if (l.name.contains("地块"))score+=8;
         }
-        if (terrainOp(id) && (l.name.contains("DEM",Qt::CaseInsensitive) || l.name.contains("高程")))score+=10;
+        if (terrainOp(id)&&elevationHint(l))score+=10;
+        if ((id=="ndvi"||id=="ndwi"||id=="savi")&&infraredHint(l))score+=9;
         if (raster && bandPair(id) && a && second && l.id==a->currentData().toUuid())
             score+=l.image.bands>=2?10:-30;
         if (raster && bandPair(id) && l.image.bands>=4) score+=4;
