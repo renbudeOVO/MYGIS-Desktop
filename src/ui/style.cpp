@@ -40,6 +40,8 @@ class Style final:public QDialog {
     QDoubleSpinBox *opacity=nullptr,*outline=nullptr,*radius=nullptr,*fill=nullptr,*low=nullptr,*high=nullptr,*gamma=nullptr;
     QComboBox *label=nullptr,*method=nullptr,*field=nullptr,*palette=nullptr,*mode=nullptr,*stretch=nullptr;
     QComboBox *bands[3]{};
+    QComboBox* units=nullptr;
+    QDoubleSpinBox *azimuth=nullptr,*altitude=nullptr,*vertical=nullptr;
     QCheckBox *reverse=nullptr,*smooth=nullptr,*hideZero=nullptr;
     QFormLayout *colorRows=nullptr;
     QSpinBox* classes=nullptr;
@@ -121,6 +123,7 @@ class Style final:public QDialog {
         section("波段显示");
         mode=combo();mode->addItem("自动 · 原始色表或合成","auto");mode->addItem("单波段灰度","gray");
         mode->addItem("单波段伪彩色","pseudo");mode->addItem("直方图均衡化","equalize");
+        mode->addItem("高程分层设色与晕渲","relief");
         if(original.image.bands>=3)mode->addItem("RGB 彩色合成","rgb");
         choose(mode,s.mode);form->addRow("方式",mode);
         for(int i=0;i<3;++i) {
@@ -145,6 +148,13 @@ class Style final:public QDialog {
         }
         choose(palette,s.ramp);form->addRow("连续色带",palette);
         reverse=new QCheckBox("反转色带");reverse->setChecked(s.reversed);form->addRow({},reverse);
+        units=combo();units->addItem("读取高程单位","auto");units->addItem("米","m");
+        units->addItem("英尺","ft");units->addItem("美制测量英尺","us-ft");
+        units->addItem("厘米","cm");units->addItem("毫米","mm");units->addItem("千米","km");
+        choose(units,s.heightUnit);form->addRow("高度单位",units);
+        azimuth=number(0,360,s.sunAzimuth,5,0);azimuth->setSuffix(" °");form->addRow("光源方位",azimuth);
+        altitude=number(1,90,s.sunAltitude,5,0);altitude->setSuffix(" °");form->addRow("光源高度",altitude);
+        vertical=number(.1,50,s.exaggeration,.25);vertical->setSuffix(" ×");form->addRow("垂直夸张",vertical);
         hideZero=new QCheckBox("零值显示为透明");hideZero->setChecked(s.hideZero);form->addRow({},hideZero);
         connect(reverse,&QCheckBox::toggled,this,&Style::schedule);
         connect(hideZero,&QCheckBox::toggled,this,&Style::schedule);
@@ -167,6 +177,8 @@ class Style final:public QDialog {
             s.red=bands[0]->currentData().toInt();s.green=bands[1]->currentData().toInt();s.blue=bands[2]->currentData().toInt();
             s.ramp=palette->currentData().toString();s.reversed=reverse->isChecked();s.hideZero=hideZero->isChecked()&&hideZero->isEnabled();
             s.minimum=low->value();s.maximum=high->value();s.gamma=gamma->value();s.smooth=smooth->isChecked();
+            s.exaggeration=vertical->value();s.sunAzimuth=azimuth->value();s.sunAltitude=altitude->value();
+            s.heightUnit=units->currentData().toString();
             if(s.stretch=="manual" && s.mode!="equalize" && s.maximum<=s.minimum)problem("上限必须大于下限。");
         } else {
             auto& s=l.symbol;
@@ -182,7 +194,10 @@ class Style final:public QDialog {
     void schedule() {
         if(original.raster) {
             bool rgb=(mode->currentData()=="auto" && original.image.bands>=3) || mode->currentData()=="rgb";
-            const bool ramp=mode->currentData()=="pseudo";
+            const bool relief=mode->currentData()=="relief";
+            const bool ramp=mode->currentData()=="pseudo"||relief;
+            colorRows->setRowVisible(units,relief);colorRows->setRowVisible(azimuth,relief);
+            colorRows->setRowVisible(altitude,relief);colorRows->setRowVisible(vertical,relief);
             colorRows->setRowVisible(palette,ramp);colorRows->setRowVisible(reverse,ramp);
             hideZero->setEnabled(!rgb);
             colorRows->setRowVisible(bands[1],rgb);colorRows->setRowVisible(bands[2],rgb);

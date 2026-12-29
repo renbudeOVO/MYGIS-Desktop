@@ -26,6 +26,7 @@ add_library(mygis_core STATIC
   src/core/context.cpp
   src/core/maps.cpp
   src/map/legend.cpp
+  src/map/relief.cpp
   src/analysis/service.cpp
   src/analysis/network.cpp
   src/analysis/selection.cpp
@@ -87,6 +88,7 @@ add_library(mygis_ui STATIC
   src/ui/window_route.cpp
   src/ui/guide.cpp
   src/ui/layout_dialog.cpp
+  src/ui/relief_dialog.cpp
   src/ui/batch.cpp
   src/ui/details.cpp
   src/ui/style.cpp
@@ -142,6 +144,7 @@ if(MYGIS_TESTS)
   add_gis_test(profile_tests)
   add_gis_test(surface_tests)
   add_gis_test(terrain_tests)
+  add_gis_test(relief_tests)
   add_gis_test(warp_tests)
   add_gis_test(navigation_tests)
   add_gis_test(regions_tests)
@@ -162,6 +165,10 @@ if(MYGIS_TESTS)
   target_sources(ui_tests PRIVATE assets/ui.qrc)
   target_link_libraries(ui_tests PRIVATE mygis_ui)
   set_tests_properties(ui_tests PROPERTIES TIMEOUT 90)
+  add_gis_test(studio_tests)
+  target_sources(studio_tests PRIVATE assets/ui.qrc)
+  target_link_libraries(studio_tests PRIVATE mygis_ui)
+  set_tests_properties(studio_tests PROPERTIES TIMEOUT 120)
   add_gis_test(layout_tests)
   add_gis_test(classify_tests)
   add_gis_test(edit_tests)

@@ -340,7 +340,7 @@ void LayersPane::refresh() {
                 !l.selected.isEmpty()?QString("已选 %1").arg(l.selected.size()):QLocale(QLocale::Chinese).toString(l.data.features.size());
             item->setData(0,Summary,n);
             auto colors=l.symbol.palette;
-            if(l.raster&&l.rasterStyle.mode=="pseudo"){
+            if(l.raster&&(l.rasterStyle.mode=="pseudo"||l.rasterStyle.mode=="relief")){
                 const auto ramp=colorTable(l.rasterStyle.ramp,l.rasterStyle.reversed);
                 for(int i=0;i<5;++i)colors<<QColor::fromRgb(ramp[i*255/4]);
             }
@@ -373,7 +373,8 @@ void LayersPane::syncSelection() {
         for(const auto& l:std::as_const(project.layers))if(l.id==project.active){
             opacity->setValue(int(std::round(l.opacity*100.)));
             const auto label=layerSummary(l)+"   ·   "+crsId(l.crs());
-            description->setText(label);description->setToolTip(label+"\n"+l.name);
+            description->setText(description->fontMetrics().elidedText(label,Qt::ElideMiddle,
+                std::max(170,width()-29)));description->setToolTip(label+"\n"+l.name);
             break;
         }
     }else {description->setText("未选择图层");opacity->setValue(100);}

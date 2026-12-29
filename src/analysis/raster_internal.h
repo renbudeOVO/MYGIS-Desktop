@@ -86,7 +86,7 @@ void forTiles(GDALDataset& ds, Function fn) {
 }
 
 
-std::vector<double> values(Band& band,Tile tile,int outW=0,int outH=0);
+std::vector<double> values(Band& band,Tile tile,int outW=0,int outH=0,bool smooth=false);
 QString number(double x);
 CPLStringList arguments(const QStringList& args);
 Dataset translate(GDALDataset& ds,const QString& output,const QStringList& args);

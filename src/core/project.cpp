@@ -242,7 +242,9 @@ QJsonObject styleJson(const Layer& l) {
         {"classifyType",int(l.data.fields.value(s.classifyField).type)},{"scheme",s.scheme},{"breaks",breaks},{"categories",QJsonArray::fromStringList(s.categories)},
         {"palette",colors},{"red",r.red},{"green",r.green},{"blue",r.blue},{"mode",r.mode},
         {"stretch",r.stretch},{"min",r.minimum},{"max",r.maximum},{"gamma",r.gamma},{"smooth",r.smooth},
-        {"ramp",r.ramp},{"reversed",r.reversed},{"hideZero",r.hideZero}};
+        {"ramp",r.ramp},{"reversed",r.reversed},{"hideZero",r.hideZero},
+        {"heightUnit",r.heightUnit},{"sunAzimuth",r.sunAzimuth},{"sunAltitude",r.sunAltitude},
+        {"exaggeration",r.exaggeration}};
 }
 
 void applyStyle(Layer& l,const QJsonObject& o) {
@@ -281,6 +283,10 @@ void applyStyle(Layer& l,const QJsonObject& o) {
     r.minimum=o["min"].toDouble(0);r.maximum=o["max"].toDouble(255);
     r.ramp=o["ramp"].toString("marine");r.reversed=o["reversed"].toBool();r.hideZero=o["hideZero"].toBool();
     r.gamma=std::clamp(o["gamma"].toDouble(1.),0.05,12.);r.smooth=o["smooth"].toBool();
+    r.heightUnit=o["heightUnit"].toString("auto");
+    r.sunAzimuth=std::clamp(o["sunAzimuth"].toDouble(315.),0.,360.);
+    r.sunAltitude=std::clamp(o["sunAltitude"].toDouble(43.),1.,90.);
+    r.exaggeration=std::clamp(o["exaggeration"].toDouble(1.5),.1,50.);
 }
 
 QByteArray projectRevision(const QString& filename){

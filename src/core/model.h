@@ -58,6 +58,9 @@ struct RasterStyle {
     bool smooth = false;
     QString ramp="marine";
     bool reversed=false,hideZero=false;
+    // 2D terrain tint. Only the display changes, never the elevation samples.
+    QString heightUnit="auto";
+    double sunAzimuth=315, sunAltitude=43, exaggeration=1.5;
 };
 struct Symbol {
     QColor color = QColor("#007e76");

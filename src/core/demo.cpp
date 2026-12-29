@@ -235,6 +235,38 @@ QVector<quint8> coverGrid(const QVector<std::pair<const Layer*,int>>& order) {
     return surface;
 }
 
+// Give the fictional water bodies continuous banks, instead of cutting
+// sheer cliffs through hills. Distances are in ten-metre sample cells.
+QVector<float> distanceToWater(const QVector<quint8>& cover){
+    QVector<float> d(n*n);
+    for(int i=0;i<d.size();++i)d[i]=(cover[i]==Water||cover[i]==Bridge)?0.f:10000.f;
+    for(int dir:{1,-1}){
+        for(int v=0;v<n;++v)for(int u=0;u<n;++u){
+            int i=dir>0?v*n+u:n*n-1-(v*n+u);
+            if(u)d[i]=std::min(d[i],d[i-dir]+1.f);
+            if(v){
+                d[i]=std::min(d[i],d[i-dir*n]+1.f);
+                if(u)d[i]=std::min(d[i],d[i-dir*(n+1)]+1.414214f);
+                if(u+1<n)d[i]=std::min(d[i],d[i-dir*(n-1)]+1.414214f);
+            }
+        }
+    }
+    return d;
+}
+// Smoothly interpolate a deterministic, irregular height field. A regular
+// sinusoid creates a conspicuous washboard pattern under oblique lighting.
+double terrainNoise(double x,double y){
+    auto sample=[](int i,int j){
+        quint32 h=quint32(i)*0x85ebca6bu+quint32(j)*0xc2b2ae35u+0x163a82fu;
+        h=(h^(h>>16))*0x7feb352du;
+        h=(h^(h>>15))*0x846ca68bu;
+        return double((h^(h>>16))&65535u)/32767.5-1.;
+    };
+    int i=int(std::floor(x)),j=int(std::floor(y));
+    auto smooth=[](double v){return v*v*(3-2*v);};
+    double u=smooth(x-i),v=smooth(y-j);
+    return (1-v)*((1-u)*sample(i,j)+u*sample(i+1,j))+v*((1-u)*sample(i,j+1)+u*sample(i+1,j+1));
+}
 void makeGrid(const QString& name,bool dem,const QVector<quint8>& cover) {
     if(QFileInfo::exists(name)) return;
     NewDataset stage(name);
@@ -247,17 +279,23 @@ void makeGrid(const QString& name,bool dem,const QVector<quint8>& cover) {
     auto sr=parseCrs("32650");
     if(ds->SetSpatialRef(&sr)!=CE_None || ds->SetGeoTransform(gt)!=CE_None) problem("无法定位练习数据。");
     QRandomGenerator random(1421);
+    const auto distance=dem?distanceToWater(cover):QVector<float>{};
     std::array<QVector<float>,4> samples;
     for(int i=0;i<ds->GetRasterCount();++i) samples[i].resize(n*n);
     for(int r=0;r<n;++r) for(int c=0;c<n;++c) {
         double x=(c+.5)*10-4200,y=4200-(r+.5)*10;
         const double z=altitude(x,y);
         int area=cover[r*n+c];
-        double ground=z;
-        if(area==Water || area==Bridge) {
-            ground=y>820 && x<-650?35:y<-850 && x>1350?31:14;
+        if(dem){
+            double d=distance[r*n+c],slope=1.-std::exp(-d*d/1480.);
+            const double t=std::clamp((z-18.)/180.,0.,1.);
+            double ground=14+4*(1-std::exp(-d/7.))+(z-18)*slope;
+            double detail=terrainNoise((.75*x-.62*y)/245,(.62*x+.75*y)/173)*11.
+                         +terrainNoise((.87*x+.5*y)/116,(-.5*x+.87*y)/85)*5.
+                         +terrainNoise((x-.42*y)/48,(.42*x+y)/57)*2.;
+            samples[0][r*n+c]=float(ground+detail*(.13+.87*t)*slope);
+            continue;
         }
-        if (dem) {samples[0][r*n+c]=float(ground);continue;}
         const double noise=random.generateDouble()-.5;
         const double local=.13*std::sin(x/47.)*std::sin(y/32.)+.06*std::cos((x-y)/127.);
         double veg=std::clamp((z-24)/61.+.33+local+noise*.35,0.,1.);
@@ -346,7 +384,7 @@ Project sampleProject(const QString& directory) {
         feature(labels,dot(entry.second),{entry.first});
     p.layers={labels,stops,routes,bridges,water,parks,streets,buildings,blocks};
     const auto ortho=QDir(directory).filePath("青屿湾_多光谱.tif");
-    const auto dem=QDir(directory).filePath("青屿湾_高程.tif");
+    const auto dem=QDir(directory).filePath("青屿湾_高程_溪谷.tif");
     if(!QFileInfo::exists(ortho)||!QFileInfo::exists(dem)) {
         auto cover=coverGrid({{&forest,Forest},{&blocks,City},{&buildings,Roof},{&parks,Park},
                                {&streets,Street},{&water,Water},{&bridges,Bridge}});
@@ -371,7 +409,10 @@ Project sampleProject(const QString& directory) {
     p.groups[1].folded=true;p.groups[2].folded=true;
     MapState hills;hills.mapName="地形概览";hills.crs=p.crs;hills.view=p.view;
     auto height=p.layers.constLast();
-    height.groupId={};height.visible=true;height.rasterStyle.mode="pseudo";height.rasterStyle.ramp="land";
+    height.groupId={};height.visible=true;height.rasterStyle.mode="relief";height.rasterStyle.ramp="alpine";
+    height.rasterStyle.smooth=true;height.rasterStyle.exaggeration=3.5;
+    height.rasterStyle.gamma=1.36;
+    hills.view=height.image.bounds;
     hills.layers={labels,water,contoursLayer,height};hills.active=height.id;
     newGroup(hills,"地名与水系",{labels.id,water.id});
     newGroup(hills,"高程与等高线",{contoursLayer.id,height.id});

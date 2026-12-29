@@ -11,6 +11,8 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <numeric>
+#include <numbers>
+#include <geodesic.h>
 
 #include <cpl_string.h>
 #include <gdal_priv.h>
@@ -101,12 +103,15 @@ Band& getBand(GDALDataset& ds, int id) {
 }
 
 // 统一通过 GDAL 完成数据类型与步长转换，避免 UInt16、浮点数被截断为单字节。
-std::vector<double> values(Band& band, Tile tile, int outW, int outH) {
+std::vector<double> values(Band& band, Tile tile, int outW, int outH,bool smooth) {
     if (!outW) outW = tile.w;
     if (!outH) outH = tile.h;
     std::vector<double> result(size_t(outW) * outH);
+    GDALRasterIOExtraArg extra;
+    INIT_RASTERIO_EXTRA_ARG(extra);
+    if(smooth)extra.eResampleAlg=GRIORA_Bilinear;
     check(band.RasterIO(GF_Read, tile.x, tile.y, tile.w, tile.h, result.data(),
-                        outW, outH, GDT_Float64, 0, 0), "读取像元失败。");
+                        outW, outH, GDT_Float64, 0, 0,&extra), "读取像元失败。");
     int hasNoData = 0;
     double nodata = band.GetNoDataValue(&hasNoData);
     if(hasNoData && band.GetRasterDataType()==GDT_Float32)
@@ -348,12 +353,17 @@ QVector<double> sampleRaster(const RasterInfo& info,const QPointF& p) {
 }
 
 QVector<QPair<QString,QString>> rasterRamps(){
-    return {{"marine","深海到浅滩"},{"land","分层设色 · 高程"},{"forest","植被 · 棕到绿"},
+    return {{"marine","深海到浅滩"},{"land","分层设色 · 高程"},{"alpine","山野 · 松林雪线"},
+            {"clay","暖砂 · 峡谷"},{"mist","雾蓝 · 冰川"},{"stone","石墨 · 素色"},{"forest","植被 · 棕到绿"},
             {"thermal","热力 · 橙红"},{"ink","蓝白红 · 差异"},{"cyclic","坡向 · 环形"},{"water","水深 · 蓝"}};
 }
 
 QVector<QRgb> colorTable(const QString& name,bool reverse){
     static const QMap<QString,QVector<QRgb>> stops{
+        {"alpine",{0xff275a54,0xff447865,0xff79a17c,0xffadbe85,0xffd6ca96,0xffc7a07b,0xff9e7966,0xffc3b3a1,0xfffaf9f2}},
+        {"clay",{0xff59322d,0xff9c4e3a,0xffce784d,0xffebb579,0xfff4d8a6,0xfffbf2d9}},
+        {"mist",{0xff163a55,0xff2d6584,0xff528ca4,0xff81b5c7,0xffc3dce0,0xfff6f9fa}},
+        {"stone",{0xff9da9a5,0xffb7bfb9,0xffd3d6cd,0xffece9df,0xfffaf9f6}},
         {"marine",{0xff332288,0xff236ab0,0xff1fa588,0xffa8d768,0xffffe86c}},
         {"land",{0xff194935,0xff538458,0xffa4b476,0xffead99b,0xffbe8653,0xff91654c,0xffb3a6a1,0xfff9fafb}},
         {"forest",{0xff78431d,0xffcca36f,0xfff4ebcf,0xffc1dc8c,0xff529351,0xff004d34}},
@@ -407,16 +417,64 @@ RasterLegend rasterLegend(const RasterInfo& info,const RasterStyle& style) {
     auto fmt=[](double x){return QString::number(x,'g',5);};
     key.caption=fmt(stretch.low)+"  –  "+fmt(stretch.high);
     const auto unit=info.units.value(style.red-1);
-    if(!unit.isEmpty()&&info.scales.value(style.red-1,1)==1&&info.offsets.value(style.red-1)==0)
+    if(style.mode=="relief"){
+        auto factor=heightToMetres(unit,style.heightUnit);
+        auto height=[&](double v){return fmt((v*channel.GetScale()+channel.GetOffset())*factor);};
+        key.caption=height(stretch.low)+"  –  "+height(stretch.high)+" m";
+    }else if(!unit.isEmpty()&&info.scales.value(style.red-1,1)==1&&info.offsets.value(style.red-1)==0)
         key.caption+=" "+(unit=="degree"?QString("°"):unit);
     if(eq)key.caption+="  均衡";
     if(style.hideZero)key.caption+="  零值透明";
     const auto ramp=colorTable(style.ramp,style.reversed);
     for(int i=0;i<=16;++i) {
         int c=int(255*std::pow(i/16.,1/style.gamma)+.5);
-        key.ramp<<QColor::fromRgb(style.mode=="pseudo"?ramp[c]:qRgb(c,c,c));
+        key.ramp<<QColor::fromRgb((style.mode=="pseudo"||style.mode=="relief")?ramp[c]:qRgb(c,c,c));
     }
     return key;
+}
+
+namespace {
+// The two screen pixel vectors are measured in the local east/north plane.
+// This also handles geographic maps and grids whose north is rotated.
+struct ReliefLight {
+    static constexpr double rad=std::numbers::pi/180.;
+    geod_geodesic earth{};
+    Transform wgs;
+    const QRectF area;
+    double dx,dy,lightEast,lightNorth,up,factor;
+    double a=0,b=0,c=0,d=0;
+    ReliefLight(const QString& crs,QRectF view,QSize size,const RasterStyle& style,
+                const QString& unit,GDALRasterBand& band):
+        wgs(crs,"4326"),area(view),dx(view.width()/size.width()),dy(view.height()/size.height()){
+        geod_init(&earth,6378137,1./298.257223563);
+        lightEast=std::sin(style.sunAzimuth*rad)*std::cos(style.sunAltitude*rad);
+        lightNorth=std::cos(style.sunAzimuth*rad)*std::cos(style.sunAltitude*rad);
+        up=std::sin(style.sunAltitude*rad);
+        factor=heightToMetres(unit,style.heightUnit)*style.exaggeration*band.GetScale();
+        if(!std::isfinite(factor)||factor==0)fail("高程波段的定标系数无效。");
+    }
+    void row(int x,int y){
+        QPointF center(area.left()+(x+.5)*dx,area.bottom()-(y+.5)*dy);
+        auto u=wgs(center);
+        auto basis=[&](QPointF delta){
+            auto v=wgs(center+delta);double length,azimuth;
+            geod_inverse(&earth,u.y(),u.x(),v.y(),v.x(),&length,&azimuth,nullptr);
+            return QPointF(length*std::sin(azimuth*rad),length*std::cos(azimuth*rad));
+        };
+        const auto right=basis({dx,0}),down=basis({0,-dy});
+        const double det=right.x()*down.y()-right.y()*down.x();
+        if(!std::isfinite(det)||std::abs(det)<1.e-16){a=b=c=d=0;return;}
+        a=down.y()*factor/det;b=-right.y()*factor/det;
+        c=-down.x()*factor/det;d=right.x()*factor/det;
+    }
+    QRgb shade(QRgb base,int alpha,double horizontal,double vertical) const{
+        const double east=a*horizontal+b*vertical,north=c*horizontal+d*vertical;
+        const double diffuse=(up-east*lightEast-north*lightNorth)/std::sqrt(1.+east*east+north*north);
+        const double t=.50+.68*std::max(0.,diffuse)+.11*std::min(0.,diffuse);
+        auto mix=[&](double channel){return std::clamp(int(channel*t+.5),0,255);};
+        return qRgba(mix(qRed(base)),mix(qGreen(base)),mix(qBlue(base)),alpha);
+    }
+};
 }
 
 QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QString& mapCrs,
@@ -458,7 +516,12 @@ QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QStr
                      "-ot","Float64","-r",style.smooth && !table && !info.categorical?"bilinear":"near",
                      "-dstalpha","-wo","DST_ALPHA_MAX=255","-wo","UNIFIED_SRC_NODATA=PARTIAL"};
     if(maskAlpha)args<<"-srcalpha"<<"-wo"<<"SRC_ALPHA_MAX=255";
-    const auto palette=style.mode=="pseudo"?colorTable(style.ramp,style.reversed):QVector<QRgb>{};
+    std::optional<ReliefLight> sun;
+    if(style.mode=="relief"){
+        if(mapCrs.isEmpty()||!info.georeferenced)fail("晕渲需要已定位、带坐标系的高程栅格。");
+        sun.emplace(mapCrs,view,size,style,info.units.value(style.red-1),getBand(*original,style.red));
+    }
+    const auto palette=(style.mode=="pseudo"||sun)?colorTable(style.ramp,style.reversed):QVector<QRgb>{};
     args += extentArgs(view);
     if (!info.crs.isEmpty()) {
         args << "-s_srs" << asWkt(parseCrs(info.crs)) << "-t_srs" << asWkt(parseCrs(mapCrs));
@@ -470,14 +533,17 @@ QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QStr
     for (int y=0;y<h;y+=128) {
         progress();
         int dy=std::min(h-y,128);
-        auto t=Tile{0,y,w,dy};
+        // Overlap scan strips by one pixel to avoid seams at 128-row boundaries.
+        const int padTop=sun&&y>0,padBottom=sun&&y+dy<h;
+        auto t=Tile{0,y-padTop,w,dy+padTop+padBottom};
         std::array<std::vector<double>,3> v;
         for(int i=0;i<channelCount;++i) v[i]=values(getBand(*warped,i+1),t);
         auto alpha=values(getBand(*warped,warped->GetRasterCount()),t);
         for (int row=0;row<dy;++row) {
             auto* dst=reinterpret_cast<QRgb*>(image.scanLine(y+row));
+            int nextLight=0;
             for (int x=0;x<w;++x) {
-                int k=row*w+x;
+                int k=(row+padTop)*w+x;
                 if (!(alpha[k]>0)) continue;
                 int a=int(std::min(alpha[k],255.));
                 if (!std::isfinite(v[0][k])||(!rgb&&style.hideZero&&v[0][k]==0)) continue;
@@ -491,6 +557,17 @@ QImage renderRaster(const RasterInfo& info, const RasterStyle& style, const QStr
                 }
                 if(!valid) continue;
                 if(rgb) dst[x]=qRgba(colors[0],colors[1],colors[2],a);
+                else if(sun){
+                    if(x>=nextLight){sun->row(x,y+row);nextLight=x+128;}
+                    auto neighbor=[&](int i,bool inside){
+                        return inside&&alpha[i]>0&&std::isfinite(v[0][i])&&(!style.hideZero||v[0][i]!=0);
+                    };
+                    auto delta=[&](int stride,bool before,bool after){
+                        bool l=neighbor(k-stride,before),r=neighbor(k+stride,after);
+                        return (v[0][r?k+stride:k]-v[0][l?k-stride:k])*(l&&r?.5:1.);
+                    };
+                    dst[x]=sun->shade(palette[colors[0]],a,delta(1,x>0,x+1<w),delta(w,y+row>0,y+row+1<h));
+                }
                 else if(style.mode=="pseudo") dst[x]=(palette[colors[0]]&0x00ffffffu)|(unsigned(a)<<24);
                 else dst[x]=qRgba(colors[0],colors[0],colors[0],a);
             }

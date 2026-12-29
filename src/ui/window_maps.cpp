@@ -1,4 +1,5 @@
 #include "ui/window.h"
+#include "ui/dialogs.h"
 #include "ui/attributes.h"
 #include "ui/layers.h"
 #include "ui/jobs.h"
@@ -80,6 +81,20 @@ void MainWindow::changeMap(int index) {
     hint(QString("%1  ·  %2 个图层   双击地图标签改名，右键查看更多操作").arg(project.mapName).arg(project.layers.size()));
 }
 bool MainWindow::mapCommand(const QString& action) {
+    if(action=="relief"){
+        if(std::none_of(project.layers.cbegin(),project.layers.cend(),[](const Layer& l){return l.raster;})){
+            if(confirm(this,"需要高程栅格","请添加一份有坐标的高程栅格，例如 DEM.tif。也可打开练习地图试用立体地形。","添加数据"))
+                chooseData();
+            if(std::none_of(project.layers.cbegin(),project.layers.cend(),[](const Layer& l){return l.raster;}))return true;
+        }
+        auto next=project;
+        if(reliefDialog(this,next)){
+            bool created=next.layers.size()>project.layers.size();
+            commit(std::move(next),created?"添加高程晕渲图层":"保存立体地形视角");
+            notify(created?"已加入晕渲图层，原始高程保持不变":"此地图的地形视角将在保存工程后保留");
+        }
+        return true;
+    }
     if(action=="layers"){layersToggle->click();return true;}
     if(action=="nextMap"||action=="previousMap"){
         int n=project.mapCount();
