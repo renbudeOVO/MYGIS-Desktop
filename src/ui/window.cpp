@@ -652,10 +652,16 @@ void MainWindow::command(const QString& action) {
             if(next.layers.isEmpty()){next.view={};next.crs={};}
             commit(std::move(next),"移除图层",-1,project.layers.size()==1);
             notify("图层已移除，原文件保持不变。按 Ctrl+Z 撤销。");
-        } else if(action=="isolate" || action=="showall") {
+        } else if(action=="isolate"){
+            isolateLayers(next,{next.active});commit(std::move(next),"单独查看图层");
+        } else if(action=="restoreSolo"){
+            if(next.priorLayers.isEmpty())return;
+            restoreVisibility(next);commit(std::move(next),"恢复原先可见性");
+        } else if(action=="showall") {
+            next.priorLayers.clear();next.priorGroups.clear();
             for(auto& g:next.groups)g.visible=true;
-            for(auto& l:next.layers)l.visible=action=="showall"||l.id==next.active;
-            commit(std::move(next),action=="showall"?"全部显示":"单独显示");
+            for(auto& l:next.layers)l.visible=true;
+            commit(std::move(next),"全部显示");
         } else {
             int to=i;
             if(action=="up")to=i-1;

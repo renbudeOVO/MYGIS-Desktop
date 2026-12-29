@@ -112,6 +112,7 @@ QPushButton#keySelect:hover {background:#116658;}
 QPushButton#keySelect:disabled {background:#f3f6f7;border:1px solid #dee8e8;color:#8599a2;}
 QToolButton#layerGroups {background:#edf6f3;color:#17695f;font-size:12px;font-weight:600;padding:2px 4px;}
 QToolButton#layerGroups:hover {background:#d8eee7;}
+QWidget#soloBar {background:#e1f2eb;}
 QLabel#layerSelection {font-size:11px;color:#517179;padding:2px 11px 5px;}
 QFrame#suggestBox {background:transparent;}
 QFrame#taskInputs {background:#f1f7f6;border-radius:8px;border:1px solid #e0ece9;}

@@ -15,6 +15,7 @@ class LayersPane final:public QFrame {
     QLabel* count;
     QLabel* description;
     QLabel* selection;
+    QWidget* soloBar;
     QWidget* activeTools;
     QWidget* controls;
     QLabel* opacityText;

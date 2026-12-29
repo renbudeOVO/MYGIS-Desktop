@@ -36,6 +36,21 @@ void run(){
     setGroupEnabled(p,group,true);CHECK(p.layers[1].shown()&&!p.layers[2].shown());
     setGroupEnabled(p,group,false);
     p.groups.last().folded=true;
+    auto isolate=p;
+    FAILS(isolateLayers(isolate,{}));FAILS(isolateLayers(isolate,{QUuid::createUuid()}));
+    isolateLayers(isolate,{areas.id,point.id});
+    CHECK(!isolate.layers.first().shown()&&isolate.layers[1].shown()&&isolate.layers[2].shown());
+    isolateLayers(isolate,{areas.id});
+    CHECK(!isolate.layers[1].shown()&&isolate.layers[2].shown());
+    auto onlyPath=d.filePath("临时独显.mygis");
+    saveProject(isolate,onlyPath);auto reopened=readProject(onlyPath);
+    CHECK(reopened.priorGroups==isolate.priorGroups);
+    CHECK(reopened.priorLayers.size()==3&&reopened.layers[2].shown());
+    restoreVisibility(reopened);
+    CHECK(reopened.priorGroups.isEmpty()&&reopened.priorLayers.isEmpty());
+    for(int i=0;i<p.layers.size();++i)CHECK(reopened.layers[i].shown()==p.layers[i].shown()&&
+        reopened.layers[i].visible==p.layers[i].visible);
+    CHECK(reopened.groups==p.groups);
     const auto firstId=p.mapId;
     appendMap(p,"地形",true);
     const auto terrain=p.mapId;

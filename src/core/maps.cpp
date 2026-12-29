@@ -147,6 +147,12 @@ LayerTree layerTree(const MapState& map) {
     return tree;
 }
 void syncGroups(MapState& map) {
+    if(!map.priorLayers.isEmpty()){
+        QSet<QUuid> present;
+        for(const auto& l:std::as_const(map.layers))present.insert(l.id);
+        map.priorLayers.removeIf([&](const auto& it){return !present.contains(it.key());});
+        if(map.priorLayers.isEmpty())map.priorGroups.clear();
+    }
     QHash<QUuid,bool> enabled;
     for(const auto& g:std::as_const(map.groups))enabled.insert(g.id,g.visible);
     for(int i=0;i<map.layers.size();++i) {
@@ -243,6 +249,29 @@ void revealLayer(MapState& map,QUuid id) {
         if(!layer.groupId.isNull())setGroupEnabled(map,layer.groupId,true);
         return;
     }
+}
+void isolateLayers(MapState& map,const QVector<QUuid>& layers){
+    QSet<QUuid> selected(layers.cbegin(),layers.cend());
+    if(selected.isEmpty())problem("请选择需要单独查看的图层。");
+    auto pending=selected;
+    for(const auto& l:std::as_const(map.layers))pending.remove(l.id);
+    if(!pending.isEmpty())problem("目标图层已移除，请重新选择。");
+    // Keep the first snapshot across repeated solo actions, including the
+    // independent child switch of every layer in a currently hidden group.
+    for(auto& group:map.groups){
+        if(!map.priorGroups.contains(group.id))map.priorGroups.insert(group.id,group.visible);
+        group.visible=true;
+    }
+    for(auto& l:map.layers){
+        if(!map.priorLayers.contains(l.id))map.priorLayers.insert(l.id,l.visible);
+        l.visible=selected.contains(l.id);
+    }
+    syncGroups(map);
+}
+void restoreVisibility(MapState& map){
+    for(auto& g:map.groups)g.visible=map.priorGroups.value(g.id,g.visible);
+    for(auto& l:map.layers)l.visible=map.priorLayers.value(l.id,l.visible);
+    map.priorGroups.clear();map.priorLayers.clear();syncGroups(map);
 }
 void organizeLayers(MapState& map) {
     // Merge only neighbours. Sorting all vectors or rasters by type can change

@@ -29,6 +29,8 @@ void assignGroup(MapState& map,const QVector<QUuid>& ids,QUuid target);
 void setGroupEnabled(MapState& map,QUuid id,bool enabled);
 void renameGroup(MapState& map,QUuid id,const QString& name);
 void organizeLayers(MapState& map);
+void isolateLayers(MapState& map,const QVector<QUuid>& layers);
+void restoreVisibility(MapState& map);
 void moveLayer(MapState& map,QUuid id,const QString& command);
 void revealLayer(MapState& map,QUuid id);
 } // namespace mygis

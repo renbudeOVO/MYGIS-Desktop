@@ -1,6 +1,7 @@
 #pragma once
 #include <ogr_geometry.h>
 #include <QColor>
+#include <QHash>
 #include <QJsonObject>
 #include <QRectF>
 #include <QSet>
@@ -138,6 +139,7 @@ struct MapState {
     QUuid mapId = QUuid::createUuid();
     QString mapName = "地图 1";
     QVector<LayerGroup> groups;
+    QHash<QUuid,bool> priorLayers,priorGroups; // visibility before isolating one or more layers
     QJsonObject printLayout;
     QJsonObject relief;
     QJsonObject colorPlan;

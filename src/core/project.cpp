@@ -346,6 +346,7 @@ QJsonObject encodeMap(const MapState& project,const QFileInfo& file) {
         QJsonObject entry{{"id",l.id.toString(QUuid::WithoutBraces)},{"name",l.name},{"path",rel},
             {"sublayer",l.sublayer},{"encoding",l.encoding},{"raster",l.raster},{"visible",l.visible},
             {"crs",l.crs()},{"style",styleJson(l)}};
+        if(project.priorLayers.contains(l.id))entry["beforeSolo"]=project.priorLayers.value(l.id);
         if(!l.groupId.isNull())entry["group"]=l.groupId.toString(QUuid::WithoutBraces);
         if(l.embedded && !l.raster) entry["snapshot"]=embedded(l.data);
         else entry["sourceState"]=l.sourceState.isEmpty()?describeSource(l):l.sourceState;
@@ -365,9 +366,12 @@ QJsonObject encodeMap(const MapState& project,const QFileInfo& file) {
     }
     if(!bookmarks.isEmpty())json["bookmarks"]=bookmarks;
     QJsonArray groups;
-    for(const auto& g:project.groups)
-        groups<<QJsonObject{{"id",g.id.toString(QUuid::WithoutBraces)},{"name",g.name},
-                            {"visible",g.visible},{"folded",g.folded},{"slot",g.slot}};
+    for(const auto& g:project.groups){
+        QJsonObject entry{{"id",g.id.toString(QUuid::WithoutBraces)},{"name",g.name},
+                          {"visible",g.visible},{"folded",g.folded},{"slot",g.slot}};
+        if(project.priorGroups.contains(g.id))entry["beforeSolo"]=project.priorGroups.value(g.id);
+        groups<<entry;
+    }
     if(!groups.isEmpty())json["groups"]=groups;
     if(!project.printLayout.isEmpty())json["printLayout"]=project.printLayout;
     if(!project.relief.isEmpty())json["relief"]=project.relief;
@@ -393,6 +397,7 @@ MapState decodeMap(const QJsonObject& json,const QDir& base,const PathMap& repla
             g.id=QUuid(obj["id"].toString());g.name=obj["name"].toString().simplified();
             g.visible=obj["visible"].toBool(true);g.folded=obj["folded"].toBool(false);
             g.slot=obj["slot"].toInt();
+            if(obj["beforeSolo"].isBool())p.priorGroups.insert(g.id,obj["beforeSolo"].toBool());
             if(g.name.isEmpty()||g.name.size()>64||names.contains(g.name.toCaseFolded())||g.slot<0)
                 problem("图层组名称或顺序无效。");
             names.insert(g.name.toCaseFolded());p.groups<<g;
@@ -464,6 +469,7 @@ MapState decodeMap(const QJsonObject& json,const QDir& base,const PathMap& repla
         l.id=QUuid(entry["id"].toString());
         if (l.id.isNull() || ids.contains(l.id)) problem("工程包含无效或重复的图层编号。");
         ids.insert(l.id);
+        if(modern&&entry["beforeSolo"].isBool())p.priorLayers.insert(l.id,entry["beforeSolo"].toBool());
         if(modern&&entry.contains("group")) {
             l.groupId=QUuid(entry["group"].toString());
             if(l.groupId.isNull())problem("存在无效的分组引用。");
@@ -477,6 +483,7 @@ MapState decodeMap(const QJsonObject& json,const QDir& base,const PathMap& repla
     if (!ids.contains(p.active) && !p.layers.isEmpty()) p.active=p.layers.first().id;
     if(p.layers.isEmpty())p.active={};
     layerTree(p);
+    if(p.priorLayers.isEmpty())p.priorGroups.clear();
     syncGroups(p);
     return p;
 }

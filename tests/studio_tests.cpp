@@ -367,6 +367,12 @@ void treeTest(const QString& file){
     clickRow(1);clickRow(2,Qt::ControlModifier);
     CHECK(pane->selectedIds().size()==2);
     shot(&w,"layer-multi");
+    clickRow(1,Qt::AltModifier,16);ready(w);CHECK(!w.state().priorLayers.isEmpty());
+    CHECK(w.state().layers.at(1).shown()&&w.state().layers.at(2).shown()&&!w.state().layers.at(4).shown());
+    shot(&w,"solo");
+    named(pane,"恢复原状")->click();ready(w);
+    CHECK(w.state().layers.at(4).shown()&&!w.state().layers.last().shown()&&w.state().priorLayers.isEmpty());
+    clickRow(1);clickRow(2,Qt::ControlModifier);
     group()->setExpanded(false);
     CHECK(pane->selectedIds().isEmpty());group()->setExpanded(true);
     clickRow(0);clickRow(2,Qt::ShiftModifier);
@@ -414,6 +420,10 @@ void treeTest(const QString& file){
     pane->command("redo");ready(w);
     CHECK(w.state().mapId==mapA&&!w.state().layers.at(2).shown());
     tabs->setCurrentIndex(1);ready(w);CHECK(w.state().view==moved);
+    const auto previousExtent=w.state().view;
+    pane->manage("matchView",{},{},0);ready(w);
+    CHECK(w.state().mapId==mapA&&w.map()->view().intersects(previousExtent));
+    pane->command("undo");ready(w);CHECK(w.state().mapId==mapB&&w.state().view==moved);
     tabs->moveTab(1,0);ready(w);
     CHECK(w.state().mapId==mapB&&w.state().mapIndex==0&&tabs->tabData(0).toUuid()==mapB);
     pane->command("undo");ready(w);CHECK(w.state().mapId==mapB&&w.state().mapIndex==1);

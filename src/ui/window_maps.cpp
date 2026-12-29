@@ -5,6 +5,7 @@
 #include "ui/jobs.h"
 #include "ui/widgets.h"
 #include "core/maps.h"
+#include "core/geo.h"
 #include "core/context.h"
 #include <QTabBar>
 #include <QInputDialog>
@@ -40,6 +41,17 @@ QWidget* MainWindow::mapPanel() {
             {"group","新建图层组","newGroup"},{"layers","自动整理图层","autoGroup"},{},
             {"palette","地图配色","mapPalette"},{"print","地图排版与输出","layout"}});
         popup.actions().at(3)->setEnabled(project.mapCount()>1);
+        if(project.mapCount()>1){
+            popup.addSeparator();
+            auto* see=popup.addMenu(icon("zoom"),"在另一张地图查看此范围");
+            for(int i=0;i<project.mapCount();++i){
+                if(i==project.mapIndex)continue;
+                const auto& other=mapAt(std::as_const(project),i);
+                auto* a=see->addAction(other.mapName);
+                a->setEnabled(!project.crs.isEmpty()&&!other.crs.isEmpty()&&!other.layers.isEmpty()&&canvas->view().isValid());
+                connect(a,&QAction::triggered,this,[this,i]{groupAction("matchView",{},{},i);});
+            }
+        }
         popup.exec(where);
     };
     connect(plus,&QToolButton::clicked,this,[this]{command("newMap");});
@@ -167,6 +179,19 @@ void MainWindow::groupAction(QString action,QUuid group,QVector<QUuid> ids,int i
             ungroup(next,group);label="解散图层组";
         }else if(action=="move"){
             assignGroup(next,ids,group);label=group.isNull()?"移到最外层":"移动到图层组";
+        }else if(action=="matchView"){
+            if(index==next.mapIndex)return;
+            auto extent=canvas->view();
+            const auto crs=next.crs;
+            switchMap(next,index);
+            if(crs.isEmpty()||next.crs.isEmpty()||!extent.isValid()||next.layers.isEmpty())
+                problem("请选择带有坐标系和数据的地图。");
+            if(!sameCrs(crs,next.crs))extent=Transform(crs,next.crs)(extent);
+            if(!extent.isValid()||!extent.intersects(allBounds(next)))
+                problem("当前范围与目标地图中的可见数据没有重叠。可以先切换过去并缩放至全图。");
+            next.view=fitBounds(extent,canvas->size());
+            commit(std::move(next),"在另一张地图查看此范围",-1,true);
+            return;
         }else if(action=="copyNewMap"){
             bool ok=false;
             const auto enteredName=QInputDialog::getText(this,"复制到新地图","新地图名称",
@@ -180,6 +205,8 @@ void MainWindow::groupAction(QString action,QUuid group,QVector<QUuid> ids,int i
             label="复制图层到新地图";
         }else if(action=="copyToMap"){
             copyLayersToMap(next,index,ids);label="复制图层到其他地图";
+        }else if(action=="solo"){
+            isolateLayers(next,ids);label="单独查看所选图层";
         }else if(action=="multiToggle"){
             bool show=false;
             for(const auto& l:project.layers)if(ids.contains(l.id)&&!l.shown())show=true;

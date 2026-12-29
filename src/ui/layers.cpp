@@ -112,12 +112,13 @@ class LayerTreeWidget final:public QTreeWidget {
 public:
     std::function<void(QTreeWidgetItem*)> toggle;
     std::function<void()> changed;
-    std::function<void(QTreeWidgetItem*)> showKey;
+    std::function<void(QTreeWidgetItem*)> showKey,solo;
     bool moving=false;
     void mousePressEvent(QMouseEvent* e)override{
         auto* item=itemAt(e->pos());
         if(e->button()==Qt::LeftButton&&item){
             const int x=e->pos().x()-visualItemRect(item).left();
+            if(e->modifiers().testFlag(Qt::AltModifier)&&!group(item)&&x<28){solo(item);return;}
             if(group(item)){
                 if(e->pos().x()>=viewport()->width()-36){toggle(item);return;}
                 if(x<26){item->setExpanded(!item->isExpanded());return;}
@@ -165,6 +166,14 @@ LayersPane::LayersPane(Project& p):project(p) {
     selection=text("","layerSelection",true);selection->hide();
     selection->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     body->addWidget(selection);
+    soloBar=panel("soloBar");
+    auto* restoreRow=row(soloBar,4,3);restoreRow->setContentsMargins(11,3,8,3);
+    restoreRow->addWidget(text("单独查看中","suggestLabel"));restoreRow->addStretch();
+    auto* restoreButton=button("恢复原状","undo","quickChoice");
+    restoreButton->setToolTip("恢复原来的图层和分组显隐状态");
+    restoreButton->setProperty("restoreSolo",true);
+    connect(restoreButton,&QPushButton::clicked,this,[this]{emit command("restoreSolo");});
+    restoreRow->addWidget(restoreButton);soloBar->hide();body->addWidget(soloBar);
     auto* tree=new LayerTreeWidget;
     list=tree;list->setObjectName("layers");
     list->setItemDelegate(new Painter(list));list->setHeaderHidden(true);
@@ -248,6 +257,13 @@ LayersPane::LayersPane(Project& p):project(p) {
         if(item&&!group(item)&&!item->isSelected())list->setCurrentItem(item);
         menu(list->viewport()->mapToGlobal(pos),item);
     });
+    tree->solo=[this](auto* item){
+        auto ids=item->isSelected()?selectedIds():QVector<QUuid>{key(item)};
+        if(!item->isSelected())list->setCurrentItem(item,0,QItemSelectionModel::ClearAndSelect);
+        if(!project.priorLayers.isEmpty()&&std::all_of(project.layers.cbegin(),project.layers.cend(),
+           [&](const auto& l){return l.shown()==ids.contains(l.id);}))emit command("restoreSolo");
+        else emit manage("solo",{},ids,-1);
+    };
     tree->showKey=[this](auto* item){
         const auto id=key(item);
         list->setCurrentItem(item,0,QItemSelectionModel::ClearAndSelect);
@@ -363,6 +379,7 @@ void LayersPane::refresh() {
     if(mapChanged){QSignalBlocker pause(filter);filter->setText(searches.value(project.mapId));}
     list->clear();rows.clear();
     count->setText(QString::number(project.layers.size()));
+    soloBar->setVisible(!project.priorLayers.isEmpty());
     QHash<QUuid,const Layer*> byId;
     QHash<QUuid,const LayerGroup*> groups;
     for(const auto& l:std::as_const(project.layers))byId.insert(l.id,&l);
@@ -400,7 +417,7 @@ void LayersPane::refresh() {
             }
             item->setData(0,Palette,QVariant::fromValue(colors));
             item->setToolTip(0,l.name+"\n"+summary+"\n"+(l.groupEnabled?"":"分组已隐藏 · ")+
-                (l.embedded?QString("随工程保存"):l.source)+"\n点击色块查看图例，双击名称定位，Ctrl 或 Shift 多选。");
+                (l.embedded?QString("随工程保存"):l.source)+"\n点击色块查看图例，双击名称定位，Ctrl 或 Shift 多选。\nAlt + 单击复选框只看所选，再次操作可恢复。");
             item->setFlags(Qt::ItemIsSelectable|Qt::ItemIsEnabled|Qt::ItemIsDragEnabled);
         }
     }
@@ -462,6 +479,10 @@ void LayersPane::menu(const QPoint& pos,QTreeWidgetItem* target) {
         }
     }
     if(!ids.isEmpty()){
+        popup.addAction(icon("target"),group(target)?"只看这个分组":QString("只看所选 %1 个图层").arg(ids.size()),this,
+                        [this,ids]{emit manage("solo",{},ids,-1);});
+        if(!project.priorLayers.isEmpty())
+            popup.addAction(icon("undo"),"恢复原先可见性",this,[this]{emit command("restoreSolo");});
         auto* copy=popup.addMenu(icon("maps"),"复制到其他地图");
         for(int i=0;i<project.mapCount();++i)if(i!=project.mapIndex)
             copy->addAction(mapAt(std::as_const(project),i).mapName,this,[this,ids,i]{emit manage("copyToMap",{},ids,i);});
@@ -487,7 +508,6 @@ void LayersPane::menu(const QPoint& pos,QTreeWidgetItem* target) {
     }
     popup.addSeparator();
     popup.addAction("全部显示",this,[this]{emit command("showall");});
-    if(ids.size()==1&&ids.first()==project.active)popup.addAction("仅显示当前图层",this,[this]{emit command("isolate");});
     popup.addAction("自动整理图层",this,[this]{emit command("autoGroup");});
     popup.exec(pos);
 }
