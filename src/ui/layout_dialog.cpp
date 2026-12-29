@@ -4,6 +4,7 @@
 #include "ui/layout_canvas.h"
 #include "ui/compact_fields.h"
 #include "ui/label_dialog.h"
+#include "ui/template_dialog.h"
 #include "ui/book_dialog.h"
 #include "ui/map_preview.h"
 #include "map/symbols.h"
@@ -257,6 +258,23 @@ class Editor final:public QDialog{
             opt.portrait=orientation->currentData().toBool();opt.positions.clear();
         });});
         auto* contents=panel();auto* settings=column(contents,0,8);decoration=contents;col->addWidget(contents);
+        auto* templates=row();
+        auto* borrow=button("套用模板","folder","finderBack");
+        auto* store=button("另存模板","save","finderBack");
+        borrow->setToolTip("借用同一工程其他地图的布局，或打开 .mylayout 文件");
+        store->setToolTip("只保存纸张、位置和样式，留给下一张地图");
+        templates->addWidget(borrow,1);templates->addWidget(store,1);settings->addLayout(templates);
+        connect(store,&QPushButton::clicked,this,[this]{
+            guard(this,[&]{templateDialog(this,scene,opt,true);});
+        });
+        connect(borrow,&QPushButton::clicked,this,[this]{
+            guard(this,[&]{
+                auto design=templateDialog(this,scene,opt,false);
+                if(!design)return;
+                stopModes();focus.clear();
+                change([&]{opt=*design;});refreshLegend();
+            });
+        });
         auto* diagrams=new QGridLayout;diagrams->setSpacing(6);settings->addLayout(diagrams);
         presets=new QButtonGroup(this);
         const QStringList names{"图册","大图","报告","双图"};

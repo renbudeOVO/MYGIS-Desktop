@@ -1,5 +1,6 @@
 #include "check.h"
 #include "map/layout.h"
+#include "map/layout_template.h"
 #include "analysis/raster.h"
 #include "analysis/classify.h"
 #include "core/demo.h"
@@ -9,7 +10,55 @@
 #include "core/project.h"
 #include "core/maps.h"
 using namespace fixture;
+void templates(const Project& scene,QTemporaryDir& tmp,const QString& images){
+    Layout old;setPreset(old,"compare");old.insetTerrain=true;old.insetMap=mapAt(scene,1).mapId;
+    old.paper="a3";old.dpi=600;old.targetScale=40000;old.fixedCrs=scene.crs;old.fixedView=scene.view;
+    old.positions["legend"]={50,706,1010,69};
+    old.theme=2;old.accent=QColor("#8f5218");old.legendSize=12;old.columns=3;
+    old.byline=old.title=old.subtitle=old.insetTitle=old.legendTitle=old.annotation="源工程私密文本";
+    old.legendOrder={"private-key"};old.aliases["private-key"]=old.title;
+    old.labelEdits["private-key"].text=old.title;
+    old.fonts["private-key"]={"private-family"};
+    old.fonts["title"]={"Microsoft YaHei UI",29,old.accent,1,true,false};
+    old.fonts["byline"]={"C:/private/font.ttf"};
+    old.notes={{"text-private",old.title}};old.positions["text-private"]={450,39,163,26};
+    old.hidden={"crs","private-key"};old.positions["private-key"]={0,0,210,200};
+    auto package=makeLayoutTemplate(old);const auto serialized=QJsonDocument(package).toJson();
+    for(const auto& key:{old.title,old.insetMap.toString(QUuid::WithoutBraces),QString("private"),QString("fixedCrs"),
+                         QString("fixedView"),QString("labelsByFeature"),QString("targetScale")})
+        CHECK(!serialized.contains(key.toUtf8()));
+    auto path=tmp.filePath("分区版式.mylayout");
+    saveLayoutTemplate(old,path);FAILS(saveLayoutTemplate(old,path));
+    CHECK(read(path)==serialized);
+    auto sample=loadLayoutTemplate(path);
+    CHECK(sample.insetKind=="terrain"&&sample.subtitle&&sample.description&&sample.style.notes.size()==1);
+    CHECK(sample.style.notes[0].text.isEmpty()&&!sample.style.fonts.contains("private-key"));
+    CHECK(sample.style.fonts.value("title").size==29&&sample.style.legendSize==12);
+    auto target=readLayout(scene.printLayout);target.dpi=150;
+    target.aliases["local"]="本地图例";target.targetScale=20000;target.fixedView=scene.view;
+    target.fixedCrs=scene.crs;target.labelEdits["local"].revision=QString(64,'a');
+    target.notes={{"text-local","保留文字"},{"text-b","第二段"}};target.hidden={"text-b"};
+    auto applied=applyTemplate(target,sample,{},true);
+    CHECK(applied.title==target.title&&applied.byline==target.byline&&applied.aliases==target.aliases);
+    CHECK(applied.fixedView==target.fixedView&&applied.fixedCrs==target.fixedCrs&&applied.targetScale==20000);
+    CHECK(applied.dpi==150&&applied.insetTerrain&&applied.insetMap.isNull()&&applied.labelEdits==target.labelEdits);
+    CHECK(applied.paper=="a3"&&applied.theme==2&&applied.columns==3&&applied.accent==old.accent);
+    CHECK(applied.notes[0].text=="保留文字"&&applied.notes[1].text=="第二段");
+    CHECK(applied.positions.value("text-local")==old.positions.value("text-private"));
+    CHECK(!partVisible(applied,"crs")&&!partVisible(applied,"text-b"));
+    auto fresh=applyTemplate(Layout{},sample,{},false,false);
+    CHECK(!fresh.inset&&!fresh.insetTerrain&&fresh.notes.size()==1&&fresh.notes.first().text.isEmpty());
+    auto extra=package["style"].toObject();extra["fixedCrs"]="should not be read";extra["title"]="should not be read";
+    extra["mapId"]=old.insetMap.toString();package["style"]=extra;
+    auto safe=readLayoutTemplate(package).style;
+    CHECK(safe.fixedCrs.isEmpty()&&safe.title.isEmpty()&&safe.insetMap.isNull());
+    package["version"]=8;FAILS(readLayoutTemplate(package));
+    package["version"]=1;package["slots"]=4100;FAILS(readLayoutTemplate(package));
+    FAILS(readLayoutTemplate(layoutJson(old)));
+    if(!images.isEmpty())saveLayoutTemplate(readLayout(mapAt(scene,1).printLayout),images+"/dual.mylayout");
+}
 void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
+    templates(p,tmp,images);
     Layout o;o.title="青屿湾  ·  公共交通";o.subtitle="滨江线、新城线与公园线  /  站点分布与沿线街区";
     o.byline="练习数据为虚构城市，图中比例按主图中心估算。";
     o.annotation="三条线路连接沿江街区、校园与住宅。站点位置仅供软件练习。";

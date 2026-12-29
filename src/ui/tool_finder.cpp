@@ -112,6 +112,7 @@ const QVector<Intent>& intents() {
     // Terms in one clause are alternatives, all clauses have to match. Strong
     // multi-clause cases come before the ambiguous single-word fallbacks.
     static const QVector<Intent> rules{
+        {{"版式模板|套用模板|保存版式|另存模板|复用版式|复用布局|用上次的版式|mylayout"},{"@layout","@copyMap"},"在「制图 → 版式」借用另一张地图的布局，或另存一份模板。新图沿用自己的文字和数据。"},
         {{"合订|地图集|多页|图册|好几张地图|多张地图","地图|出图|一份|打印|pdf|合订|多页|图册"},{"@layout","@copyMap","@newMap"},"先为每张地图设置版式，再到「制图」选择「合订 PDF」并调整页序。"},
         {{"改一个地名|改地名|挪地名|拖动地名|隐藏地名|手工标注|引线|调整标注位置|调标注|挪动标注"},{"@layout","@style"},"先在图层样式中开启标注。在「制图 → 调标注」拖动地名，双击改字，选中后按 Delete 隐藏。"},
         {{"立体|三维|3d|地形|高程","副图|插图|对照图|放到纸上|放进地图|排版|出图|打印"},{"@layout","@relief"},"先保存立体视角，再到「制图」选择「平面与立体地形对照」。"},

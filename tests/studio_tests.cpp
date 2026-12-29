@@ -340,6 +340,25 @@ void layoutTest(QWidget* host,Project scene,const QString& file){
         child<QLineEdit>(d,"layoutByline")->setText("青屿湾练习工程   /   虚构城市示例");
         waitLayout(d);shot(d,"layout");
         checkGuide(d,"排版、图例与副图","help-layout");
+        inside([](QDialog* t){
+            CHECK(t->objectName()=="templateDialog");
+            shot(t,"save-template");t->reject();
+        });
+        named(d,"另存模板")->click();CHECK(problemSeen.isEmpty());
+        inside([](QDialog* t){
+            CHECK(t->objectName()=="templateDialog");
+            auto* source=child<QComboBox>(t,"templateSource");CHECK(source->count()==1);
+            auto* inset=child<QComboBox>(t,"templateInset");
+            CHECK(inset->isVisible()&&inset->currentData().toString().startsWith("terrain/"));
+            CHECK(inset->count()>=4);
+            inset->setCurrentIndex(1);shot(t,"apply-template");
+            named(t,"套用到当前地图")->click();
+        });
+        named(d,"套用模板")->click();CHECK(problemSeen.isEmpty());waitLayout(d);
+        CHECK(child<QCheckBox>(d,"layoutHasInset")->isChecked());
+        CHECK(child<QLineEdit>(d,"layoutTitle")->text()=="青屿湾  ·  出行与换乘");
+        child<QToolButton>(d,"layoutUndo")->click();waitLayout(d);
+        CHECK(!child<QCheckBox>(d,"layoutHasInset")->isChecked());
         adjustLabelTest(d,canvas);
         auto* scale=child<QSpinBox>(d,"pageScale");
         scale->setValue(25000);waitLayout(d);
