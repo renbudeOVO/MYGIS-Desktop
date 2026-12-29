@@ -34,6 +34,7 @@ struct Layout {
     QColor accent,paperColor,ink,legendColor;
     QMap<QString,QRectF> positions;
     QMap<QString,TextFormat> fonts;
+    LabelEdits labelEdits;
     QStringList hidden;
     QVector<LayoutNote> notes;
     QStringList legendOrder,legendHidden;
@@ -56,6 +57,7 @@ struct LayoutResult {
     QStringList warnings;
     QVector<LegendRow> rows;
     QRectF mapView;
+    QVector<LabelSpot> spots;
     double denominator=0;
 };
 // A cache is scoped to a single editor session with an immutable project.

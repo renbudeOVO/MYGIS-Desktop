@@ -198,7 +198,7 @@ QJsonObject layoutJson(const Layout& o){
         {"zoom",o.insetZoom},{"cx",o.insetCenter.x()},{"cy",o.insetCenter.y()},
         {"insetTerrain",o.insetTerrain},{"mapId",o.insetMap.toString(QUuid::WithoutBraces)},{"insetTitle",o.insetTitle},
         {"accent",colorName(o.accent)},{"paperColor",colorName(o.paperColor)},{"ink",colorName(o.ink)},
-        {"legendColor",colorName(o.legendColor)},{"positions",boxes},{"fonts",fonts},
+        {"legendColor",colorName(o.legendColor)},{"positions",boxes},{"fonts",fonts},{"labelsByFeature",labelEditsJson(o.labelEdits)},
         {"hidden",QJsonArray::fromStringList(o.hidden)},{"texts",notes},
         {"order",QJsonArray::fromStringList(o.legendOrder)},{"excluded",QJsonArray::fromStringList(o.legendHidden)},
         {"aliases",aliases},{"fixedView",rectJson(o.fixedView)},{"fixedCrs",o.fixedCrs}};
@@ -212,6 +212,7 @@ Layout readLayout(const QJsonObject& j,const QString& defaultTitle){
     o.scale=j["scale"].toBool(true);o.labels=j["labels"].toBool(true);o.selected=j["selected"].toBool();
     o.plain=j["plain"].toBool();o.coordinates=j["coordinates"].toBool();
     o.theme=std::clamp(j["theme"].toInt(),0,4);o.dpi=std::clamp(j["dpi"].toInt(300),72,600);
+    o.labelEdits=loadLabelEdits(j["labelsByFeature"].toObject());
     o.targetScale=std::clamp(j["targetScale"].toInt(),0,1000000000);
     auto choice=[&](QString key,QStringList names){
         auto value=j[key].toString();return names.contains(value)?value:names.first();

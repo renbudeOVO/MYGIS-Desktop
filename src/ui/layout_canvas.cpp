@@ -24,7 +24,61 @@ void LayoutCanvas::setPage(Layout layout,QString key){
     if(resetPage)reset();
 }
 void LayoutCanvas::setResult(const LayoutResult& result,const QString& message){
-    image=result.image;world=result.mapView;error=message;update();
+    image=result.image;world=result.mapView;error=message;
+    labelSpots=result.spots;labelsReady=message.isEmpty();hoveredLabel=-1;
+    if(activeSpot()<0)focusedLabel.clear();
+    update();
+}
+void LayoutCanvas::invalidateLabels(){
+    labelsReady=false;hoveredLabel=-1;
+    if(operation==Drag::Label)finish();
+}
+void LayoutCanvas::adjustLabels(bool value){
+    labeling=value;hoveredLabel=-1;hovered.clear();focusedLabel.clear();
+    if(labeling){navigating=false;locating=false;}
+    if(operation==Drag::Label)finish();
+    setCursor(labeling?Qt::CrossCursor:Qt::ArrowCursor);update();
+}
+int LayoutCanvas::activeSpot()const{
+    if(!labeling||focusedLabel.isEmpty())return -1;
+    for(int i=0;i<labelSpots.size();++i)if(labelSpots[i].key==focusedLabel)return i;
+    return -1;
+}
+int LayoutCanvas::labelAt(QPointF point)const{
+    if(!labelsReady||!labeling)return -1;
+    const auto sheet=pageBounds();
+    const auto pos=(point-sheet.topLeft())*(sheetSize(spec).width()/sheet.width());
+    for(int i=int(labelSpots.size())-1;i>=0;--i)
+        if(labelSpots.at(i).bounds.adjusted(-1,-1,1,1).contains(pos))return i;
+    return -1;
+}
+void LayoutCanvas::paintLabelHandles(QPainter& p)const{
+    if(!labelsReady)return;
+    p.save();p.setClipRect(screenBox("map"));
+    auto sheet=pageBounds();
+    const double scale=sheet.width()/sheetSize(spec).width();
+    p.setBrush(Qt::NoBrush);
+    for(int i=0;i<labelSpots.size();++i){
+        const auto& mark=labelSpots.at(i);
+        const QRectF area(sheet.topLeft()+mark.bounds.topLeft()*scale,mark.bounds.size()*scale);
+        if(!area.intersects(rect()))continue;
+        const bool current=i==hoveredLabel||mark.key==focusedLabel;
+        if(!current&&!spec.labelEdits.contains(mark.key)){
+            p.setPen(QPen(QColor(11,111,102,133),1,Qt::DotLine));p.drawLine(area.bottomLeft(),area.bottomRight());continue;
+        }
+        p.setPen(QPen(current?QColor("#087863"):QColor("#9c5a40"),current?1.7:1.2));
+        p.drawRoundedRect(area,2,2);
+    }
+    if(operation==Drag::Label&&hoveredLabel>=0&&hoveredLabel<labelSpots.size()){
+        const auto& mark=labelSpots.at(hoveredLabel);
+        const auto box=project(mark.bounds).translated(delta);
+        const auto anchor=sheet.topLeft()+mark.anchor*scale;
+        p.setPen(QPen(QColor("#116a66"),1.2,Qt::DashLine));p.drawLine(anchor,box.center());
+        p.setBrush(QColor(255,255,255,229));p.drawRoundedRect(box,3,3);
+        auto f=p.font();f.setPixelSize(std::clamp(int(box.height()*.6),8,58));f.setBold(true);
+        p.setFont(f);p.setPen(QColor("#15504c"));p.drawText(box,Qt::AlignCenter,mark.text);
+    }
+    p.restore();
 }
 void LayoutCanvas::locate(bool value){
     locating=value;
@@ -125,6 +179,7 @@ void LayoutCanvas::paintEvent(QPaintEvent*){
         if(!error.isEmpty())return;
     }
     if(spec.plain)return;
+    if(labeling){paintLabelHandles(p);return;}
     auto moving=operation==Drag::Move||operation==Drag::Resize;
     auto selected=moving?project(proposed):screenBox(active);
     const auto map=screenBox("map");
@@ -158,6 +213,14 @@ void LayoutCanvas::paintEvent(QPaintEvent*){
 
 void LayoutCanvas::mousePressEvent(QMouseEvent* e){
     setFocus();start=e->position();delta={};before=pan;
+    if(labeling&&!spec.plain&&e->button()!=Qt::MiddleButton){
+        hoveredLabel=labelAt(start);
+        focusedLabel=hoveredLabel<0?QString{}:labelSpots.at(hoveredLabel).key;
+        if(hoveredLabel>=0){
+            if(e->button()==Qt::RightButton){emit editLabel(labelSpots.at(hoveredLabel));return;}
+            if(e->button()==Qt::LeftButton){operation=Drag::Label;setCursor(Qt::ClosedHandCursor);update();return;}
+        }else if(e->button()==Qt::LeftButton){update();return;}
+    }
     if(e->button()==Qt::MiddleButton||e->button()==Qt::RightButton||spec.plain){
         operation=Drag::Sheet;setCursor(Qt::ClosedHandCursor);return;
     }
@@ -184,6 +247,19 @@ void LayoutCanvas::mouseMoveEvent(QMouseEvent* e){
     delta=e->position()-start;
     if(operation==Drag::Sheet){pan=before+delta;update();return;}
     if(operation==Drag::View){update();return;}
+    if(labeling){
+        if(operation==Drag::Label&&hoveredLabel>=0){
+            auto map=screenBox("map"),label=labelBox(hoveredLabel);
+            if(map.contains(label)){
+                delta.setX(std::clamp(delta.x(),map.left()-label.left(),map.right()-label.right()));
+                delta.setY(std::clamp(delta.y(),map.top()-label.top(),map.bottom()-label.bottom()));
+            }
+        }else{
+            hoveredLabel=labelAt(e->position());
+            setCursor(hoveredLabel<0?Qt::CrossCursor:Qt::OpenHandCursor);
+        }
+        update();return;
+    }
     if(operation==Drag::Idle){
         if(locating||navigating||spec.plain)return;
         auto key=hit(e->position());int i=handle(e->position());
@@ -220,6 +296,11 @@ void LayoutCanvas::mouseReleaseEvent(QMouseEvent* e){
     auto drag=operation;
     auto move=delta;
     finish();
+    if(drag==Drag::Label&&hoveredLabel>=0&&hoveredLabel<labelSpots.size()&&move.manhattanLength()>2){
+        auto spot=labelSpots.at(hoveredLabel);
+        const auto offset=spot.bounds.center()-spot.anchor+move*sheetSize(spec).width()/pageBounds().width();
+        emit moveLabel(spot,offset);return;
+    }
     if((drag==Drag::Move||drag==Drag::Resize)&&initial!=proposed)emit placed(active,proposed);
     else if(drag==Drag::View&&world.isValid()&&move.manhattanLength()>1){
         auto m=screenBox("map");
@@ -229,6 +310,11 @@ void LayoutCanvas::mouseReleaseEvent(QMouseEvent* e){
 void LayoutCanvas::mouseDoubleClickEvent(QMouseEvent* e){
     finish();
     if(spec.plain){reset();return;}
+    if(labeling){
+        const auto chosen=labelAt(e->position());
+        if(chosen>=0){focusedLabel=labelSpots.at(chosen).key;emit editLabel(labelSpots.at(chosen));}
+        return;
+    }
     if(navigating||locating){emit cancelMode();return;}
     auto key=hit(e->position());active=key;
     if(key.isEmpty())reset();else emit selected(key,true);
@@ -249,12 +335,33 @@ void LayoutCanvas::wheelEvent(QWheelEvent* e){
     e->accept();
 }
 void LayoutCanvas::keyPressEvent(QKeyEvent* e){
-    if(e->key()==Qt::Key_Escape&&(locating||navigating||operation!=Drag::Idle)){
+    if(e->key()==Qt::Key_Escape&&(locating||navigating||labeling||operation!=Drag::Idle)){
         finish();emit cancelMode();return;
     }
     if(e->key()==Qt::Key_Home){reset();return;}
     if(e->key()==Qt::Key_Plus||e->key()==Qt::Key_Equal){zoom(1.2);return;}
     if(e->key()==Qt::Key_Minus){zoom(1./1.2);return;}
+    if(labeling){
+        auto index=activeSpot();
+        if(index<0||operation!=Drag::Idle)return;
+        const auto mark=labelSpots.at(index);
+        if(e->key()==Qt::Key_Delete){if(labelsReady)emit hideLabel(mark);return;}
+        if(e->key()==Qt::Key_Return||e->key()==Qt::Key_Enter){if(labelsReady)emit editLabel(mark);return;}
+        const double step=e->modifiers()&Qt::ShiftModifier?10.:1.;
+        QPointF nudge;
+        switch(e->key()){
+        case Qt::Key_Up:nudge.setY(-step);break;
+        case Qt::Key_Down:nudge.setY(step);break;
+        case Qt::Key_Left:nudge.setX(-step);break;
+        case Qt::Key_Right:nudge.setX(step);break;
+        default:return;
+        }
+        const auto current=spec.labelEdits.value(mark.key);
+        const auto offset=current.placed&&current.revision==mark.revision?current.offset:mark.bounds.center()-mark.anchor;
+        auto bounds=mark.bounds;bounds.moveCenter(mark.anchor+offset+nudge);
+        if(box("map").contains(bounds))emit moveLabel(mark,offset+nudge);
+        return;
+    }
     if(!active.isEmpty()&&!spec.plain){
         if(e->key()==Qt::Key_Delete){emit removed(active);return;}
         if(e->key()==Qt::Key_Return||e->key()==Qt::Key_Enter){emit selected(active,true);return;}
@@ -271,5 +378,5 @@ void LayoutCanvas::keyPressEvent(QKeyEvent* e){
     }
     QWidget::keyPressEvent(e);
 }
-void LayoutCanvas::leaveEvent(QEvent*){hovered.clear();update();}
+void LayoutCanvas::leaveEvent(QEvent*){hovered.clear();if(operation!=Drag::Label)hoveredLabel=-1;update();}
 }

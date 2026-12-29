@@ -74,6 +74,7 @@ const QHash<QString,QString> strokes{
     {"clock","M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6l4 2"},
     {"style","M4 5h4M12 5h8M4 12h9M17 12h3M4 19h3M11 19h9M8 3h4v4H8zM13 10h4v4h-4zM7 17h4v4H7z"},
     {"edit","M4 16 16 4l4 4L8 20H4zM13 7l4 4M13 20h8"},
+    {"letter","M4 8V5h16v3M12 5v14M8 19h8"},
     {"back","M20 12H4M10 6l-6 6 6 6"},
     {"forward","M4 12h16M14 6l6 6-6 6"},
     {"undo","M4 10l5-5M4 10l5 5M5 10h9q6 0 6 7v2"},

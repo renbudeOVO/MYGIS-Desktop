@@ -64,6 +64,53 @@ void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
     auto result=layoutSample(p,o,1200,&cache);
     CHECK(result.mapView.isValid()&&result.denominator>10000&&result.rows.size()==raw.size());
     CHECK(result.image==layoutSample(p,o,1200,&cache).image);
+    CHECK(!result.spots.isEmpty());
+    {
+        const auto& spots=result.spots;
+        const QPointF center(451,391);
+        const auto s=*std::min_element(spots.cbegin(),spots.cend(),[&](auto& a,auto& b){
+            return QLineF(a.anchor,center).length()<QLineF(b.anchor,center).length();
+        });
+        CHECK(s.revision.size()==64&&!s.original.isEmpty());
+        Layout amended=o;auto& mark=amended.labelEdits[s.key];
+        mark.revision=s.revision;mark.text="换乘中心";mark.placed=true;mark.offset={46,-32};
+        mark.size=15;mark.ink=QColor("#864318");mark.angle=7;
+        CHECK(readLayout(layoutJson(amended)).labelEdits==amended.labelEdits);
+        auto inProject=p;inProject.printLayout=layoutJson(amended);
+        auto path=tmp.filePath("标注工程.mygis");saveProject(inProject,path);
+        auto restored=readProject(path);
+        CHECK(readLayout(restored.printLayout).labelEdits==amended.labelEdits);
+        auto has=[&](const LayoutResult& r,bool checkOffset){
+            for(const auto& item:r.spots)if(item.key==s.key){
+                if(checkOffset){
+                    CHECK(item.text==mark.text);
+                    CHECK(QLineF(item.bounds.center()-item.anchor,mark.offset).length()<.2);
+                }
+                return true;
+            }
+            return false;
+        };
+        auto moved=layoutSample(p,amended,1200,&cache);
+        CHECK(moved.image!=result.image&&has(moved,true));
+        CHECK(has(layoutSample(restored,amended,2000),true));
+        if(!images.isEmpty()){
+            CHECK(moved.image.save(images+"/labels.png"));
+            writeLayout(p,amended,images+"/labels.pdf");
+        }
+        mark.leader=false;CHECK(layoutSample(p,amended,1200,&cache).image!=moved.image);
+        mark.hidden=true;CHECK(!has(layoutSample(p,amended,1200,&cache),false));
+        mark.hidden=false;mark.offset={1400,1200};
+        CHECK(layoutSample(p,amended,1200,&cache).warnings.join(" ").contains("超出主图"));
+        mark.offset={46,-32};
+        auto changed=p;
+        for(auto& layer:changed.layers)if(layer.id==QUuid(s.key.section('/',0,0))){
+            auto& feature=layer.data.features[s.key.section('/',1).toInt()];
+            feature.values[layer.symbol.labelField]="新名称";
+        }
+        auto stale=layoutSample(changed,amended,1200);
+        CHECK(stale.warnings.join(" ").contains("要素已改变"));
+        for(const auto& item:stale.spots)CHECK(item.text!=mark.text);
+    }
     auto masked=o;masked.inset=false;masked.legend=false;masked.north=false;masked.scale=false;
     masked.coordinates=false;masked.annotation.clear();masked.notes.clear();
     masked.positions["map"]={40,115,850,620};masked.whole=true;

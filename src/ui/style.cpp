@@ -1,4 +1,5 @@
 #include "ui/dialogs.h"
+#include "ui/compact_fields.h"
 #include "ui/jobs.h"
 #include "ui/widgets.h"
 #include "analysis/classify.h"
@@ -33,14 +34,14 @@
 namespace mygis {
 namespace {
 QDoubleSpinBox* number(double min,double max,double value,double step=.1,int digits=2) {
-    auto* box=new QDoubleSpinBox;
+    auto* box=new CompactDouble;
     box->setLocale(QLocale::c());box->setDecimals(digits);box->setRange(min,max);box->setValue(value);
     box->setSingleStep(step);box->setKeyboardTracking(false);
     return box;
 }
 QComboBox* combo() {
     auto* box=new QComboBox;
-    box->setMinimumContentsLength(10);box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    box->setMinimumContentsLength(6);box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     return box;
 }
 QString geometryKind(const Layer& layer){
@@ -466,9 +467,10 @@ public:
         auto* load=button("读取样式","folder");auto* save=button("另存样式","save");
         top->addWidget(load);top->addWidget(save);outer->addWidget(divider());
         auto* body=row(nullptr,0,0);outer->addLayout(body,1);
-        auto* left=panel();left->setFixedWidth(358);auto* side=column(left,0,0);
+        auto* left=panel();left->setFixedWidth(374);auto* side=column(left,0,0);
         auto* common=row(nullptr,14,8);side->addLayout(common);
-        opacity=number(0,100,original.opacity*100,1,0);opacity->setSuffix(" %");opacity->setFixedWidth(86);
+        opacity=number(0,100,original.opacity*100,1,0);opacity->setSuffix(" %");
+        opacity->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);opacity->setFixedWidth(92);
         auto* slider=new QSlider(Qt::Horizontal);slider->setRange(0,100);slider->setValue(qRound(opacity->value()));
         connect(slider,&QSlider::valueChanged,this,[this](int n){opacity->setValue(n);});
         connect(opacity,&QDoubleSpinBox::valueChanged,this,[slider](double n){slider->setValue(qRound(n));});

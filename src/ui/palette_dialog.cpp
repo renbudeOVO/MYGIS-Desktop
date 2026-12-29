@@ -131,6 +131,7 @@ class PaletteDialog final:public QDialog{
         }
         col->addLayout(tiles);hint=text("","muted",true);col->addWidget(hint);col->addWidget(divider());
         auto* grid=new QGridLayout;grid->setHorizontalSpacing(6);grid->setVerticalSpacing(6);
+        grid->setColumnStretch(1,1);grid->setColumnStretch(3,1);
         i=0;
         for(const auto& spec:swatches){
             auto* b=new ColorChip(spec.name,QColor("#ffffff"));b->setObjectName("themeColor");

@@ -62,6 +62,7 @@ add_library(mygis_core STATIC
   src/map/symbols.cpp
   src/map/cartography.cpp
   src/map/lettering.cpp
+  src/map/label_edit.cpp
   src/core/project.cpp
   src/analysis/bridge.cpp
   src/analysis/raster_jobs.cpp
@@ -92,6 +93,7 @@ add_library(mygis_ui STATIC
   src/ui/window_route.cpp
   src/ui/guide.cpp
   src/ui/layout_dialog.cpp
+  src/ui/label_dialog.cpp
   src/ui/book_dialog.cpp
   src/ui/layout_canvas.cpp
   src/ui/relief_dialog.cpp

@@ -91,6 +91,10 @@ RenderOptions frameOptions(const Page& page,const Layout& o,bool second){
     RenderOptions options{size,page.factor,scene.background,o.selected,o.labels};
     if(o.plain)return options;
     options.grayRaster=page.direct&&o.grayscale;
+    if(!second){
+        options.keepLabelLocations=!page.direct&&o.labels;
+        options.edits=o.labelEdits;
+    }
     options.paperWidthMM=sheetMM(o).width()*area.width()/page.units.width();
     if(!o.labels||area.isEmpty())return options;
     auto reserve=[&](QRectF obstacle){
@@ -129,7 +133,7 @@ RenderOptions frameOptions(const Page& page,const Layout& o,bool second){
 Frame drawFrame(const Project& scene,const Layout& o,const RenderOptions& ro,LayoutCache* cache,bool second){
     QByteArray key;
     QDataStream ds(&key,QIODevice::WriteOnly);
-    ds<<scene.mapId<<ro.size<<scene.view<<ro.scale<<o.selected<<o.labels<<ro.paperWidthMM<<ro.reserved;
+    ds<<scene.mapId<<ro.size<<scene.view<<ro.scale<<o.selected<<o.labels<<ro.paperWidthMM<<ro.reserved<<labelEditsJson(ro.edits);
     if(cache&&key==(second?cache->secondaryKey:cache->primaryKey))return second?cache->secondary:cache->primary;
     DisplayCache prior;
     if(cache)prior=(second?cache->secondary:cache->primary).cache;
@@ -258,6 +262,10 @@ Page prepare(const Project& scene,const Layout& o,int edge,LayoutCache* cache=nu
     p.drawn.view=fitBounds(p.main.view,p.primarySize);
     if(!o.plain)prepareInset(p,scene,o,cache);
     if(!direct)p.drawn=drawFrame(p.main,o,frameOptions(p,o,false),cache,false);
+    const auto& annotations=p.drawn.annotation;
+    if(annotations.stale)p.warning(QString("%1 条手工标注对应的要素已改变，本次忽略。").arg(annotations.stale));
+    if(annotations.outside)p.warning(QString("%1 条手工标注超出主图，未能绘制。").arg(annotations.outside));
+    if(annotations.overlaps)p.warning(QString("%1 条手工标注与其他文字或版面元素重叠，请检查。").arg(annotations.overlaps));
     p.crs=scene.crs.isEmpty()?"未定义坐标系":crsId(scene.crs);
     return p;
 }
@@ -709,6 +717,16 @@ LayoutResult layoutSample(const Project& scene,const Layout& o,int edge,LayoutCa
     LayoutResult result;
     result.image=compose(page,o);result.warnings=page.warnings;
     result.rows=page.rows;result.mapView=page.drawn.view;result.denominator=page.denominator;
+    if(!o.plain){
+        const auto sx=page.map.width()/page.primarySize.width();
+        const auto sy=page.map.height()/page.primarySize.height();
+        auto transform=[&](QPointF pt){return page.map.topLeft()+QPointF(pt.x()*sx,pt.y()*sy);};
+        result.spots=page.drawn.annotation.spots;
+        for(auto& item:result.spots){
+            item.anchor=transform(item.anchor);
+            item.bounds=QRectF(transform(item.bounds.topLeft()),transform(item.bounds.bottomRight()));
+        }
+    }
     return result;
 }
 QImage layoutPreview(const Project& scene,const Layout& o,int edge){

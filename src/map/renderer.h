@@ -1,4 +1,5 @@
 #pragma once
+#include "map/label_edit.h"
 #include "core/model.h"
 #include "core/spatial_index.h"
 #include <QHash>
@@ -22,6 +23,7 @@ struct Frame {
     double metersPerPixel=0;
     std::optional<double> trueNorth;
     int labelCount=0;
+    LabelReport annotation;
 };
 struct RenderOptions {
     QSize size;
@@ -32,6 +34,8 @@ struct RenderOptions {
     QVector<QRectF> reserved; // layout overlays in output pixels
     bool grayRaster=false;
     double paperWidthMM=0; // physical width of the map frame for scale-dependent labels
+    bool keepLabelLocations=false;
+    LabelEdits edits;
 };
 QRectF fitBounds(const QRectF& bounds,const QSize& size,double padding=0);
 QRectF allBounds(const Project& p);

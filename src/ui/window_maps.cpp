@@ -26,8 +26,8 @@ QWidget* MainWindow::mapPanel() {
     auto* plus=tool("plus",{},"新建地图 · 同一工程里可同时保存多张地图");
     plus->setObjectName("newMapButton");plus->setFixedSize(28,28);bar->addWidget(plus);
     bar->addStretch(1);
-    auto* colors=tool("palette",{},"整图配色 · 统一道路、水系、文字与建筑样式");
-    colors->setObjectName("mapPaletteButton");colors->setFixedSize(32,28);bar->addWidget(colors);
+    auto* colors=tool("palette","配色","整图配色 · 统一道路、水系、文字与建筑样式");
+    colors->setObjectName("mapPaletteButton");colors->setFixedHeight(28);bar->addWidget(colors);
     connect(colors,&QToolButton::clicked,this,[this]{command("mapPalette");});
     auto* relief=tool("cube","立体地形","从高程栅格打开立体地形");
     relief->setObjectName("reliefButton");relief->setFixedHeight(28);

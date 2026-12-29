@@ -10,10 +10,17 @@ class LayoutCanvas final:public QWidget{
     QString active,hovered,error;
     double magnification=1;
     QPointF pan;
-    enum class Drag{Idle,Move,Resize,Sheet,View};
+    enum class Drag{Idle,Move,Resize,Sheet,View,Label};
     Drag operation=Drag::Idle;
     bool snap=true,locating=false,navigating=false;
     int corner=-1;
+    bool labeling=false,labelsReady=false;
+    QVector<LabelSpot> labelSpots;
+    QString focusedLabel;
+    int activeSpot()const;
+    int hoveredLabel=-1;
+    int labelAt(QPointF point)const;
+    void paintLabelHandles(QPainter& painter)const;
     QPointF start,delta,before;
     QRectF initial,proposed;
     double snapX=-1,snapY=-1;
@@ -37,6 +44,10 @@ public:
     void setResult(const LayoutResult& result,const QString& message={});
     void setSnap(bool value){snap=value;update();}
     void locate(bool value);
+    void adjustLabels(bool value);
+    void invalidateLabels();
+    const QVector<LabelSpot>& labels()const{return labelSpots;}
+    QRectF labelBox(int index)const{return project(labelSpots.value(index).bounds);}
     void navigate(bool value);
     void zoom(double factor,QPointF around={});
     void reset();
@@ -48,6 +59,9 @@ signals:
     void removed(QString id);
     void located(QPointF relative);
     void extentChanged(QRectF view);
+    void moveLabel(mygis::LabelSpot spot,QPointF offset);
+    void editLabel(mygis::LabelSpot spot);
+    void hideLabel(mygis::LabelSpot spot);
     void magnificationChanged(int percent);
     void cancelMode();
 };

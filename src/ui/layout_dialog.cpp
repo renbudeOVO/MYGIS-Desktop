@@ -2,6 +2,8 @@
 #include "ui/widgets.h"
 #include "ui/jobs.h"
 #include "ui/layout_canvas.h"
+#include "ui/compact_fields.h"
+#include "ui/label_dialog.h"
 #include "ui/book_dialog.h"
 #include "ui/map_preview.h"
 #include "map/symbols.h"
@@ -50,16 +52,16 @@ QIcon diagram(const QString& id){
     p.end();pm.setDevicePixelRatio(2);return QIcon(pm);
 }
 QComboBox* combo(const char* name,QList<QPair<QString,QVariant>> spec={}){
-    auto* b=new QComboBox;b->setObjectName(name);b->setMinimumContentsLength(5);
+    auto* b=new QComboBox;b->setObjectName(name);b->setMinimumContentsLength(3);
     b->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
     for(const auto& [label,data]:spec)b->addItem(label,data);
     return b;
 }
 QDoubleSpinBox* number(QString name,double minimum,double maximum,double step,int decimals,QString suffix={}){
-    auto* box=new QDoubleSpinBox;box->setObjectName(name);box->setDecimals(decimals);box->setRange(minimum,maximum);
+    auto* box=new CompactDouble;box->setObjectName(name);box->setDecimals(decimals);box->setRange(minimum,maximum);
     box->setSingleStep(step);box->setSuffix(suffix);box->setLocale(QLocale::c());box->setKeyboardTracking(false);
-    box->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);return box;
+    return box;
 }
 QFormLayout* form(QVBoxLayout* host){
     auto* grid=new QFormLayout;grid->setHorizontalSpacing(8);grid->setVerticalSpacing(7);
@@ -83,6 +85,24 @@ QIcon keyIcon(const LegendRow& row,const Project& project){
     }else return icon("layers","#447e72");
     p.end();pm.setDevicePixelRatio(2.);return QIcon(pm);
 }
+// Keep the sheet steady while the selection changes, even on compact screens.
+class PageHint final:public QLabel{
+    QString full,brief;
+    void reflow(){
+        const auto fm=fontMetrics();
+        auto choice=fm.horizontalAdvance(full)<=width()?full:brief;
+        QLabel::setText(fm.elidedText(choice,Qt::ElideRight,width()));
+    }
+    void resizeEvent(QResizeEvent* e)override{QLabel::resizeEvent(e);reflow();}
+public:
+    PageHint(){
+        setObjectName("muted");setAlignment(Qt::AlignRight|Qt::AlignVCenter);
+        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);setFixedHeight(30);
+    }
+    void explain(QString message,QString shortForm){
+        full=std::move(message);brief=std::move(shortForm);setToolTip(full);setAccessibleName(full);reflow();
+    }
+};
 struct Preview {LayoutResult result;QString error;int revision=0;};
 class Editor final:public QDialog{
     const Project& scene;
@@ -93,9 +113,10 @@ class Editor final:public QDialog{
     QString merged;
     LayoutCanvas* canvas;
     QTabWidget* tabs;
-    QToolButton *undoButton,*redoButton,*addText,*panMap;
+    QToolButton *undoButton,*redoButton,*addText,*panMap,*adjustMarks,*manageMarks;
     QPushButton *save,*exportButton,*locateButton,*removeText;
-    QLabel *feedback,*status,*zoomLabel,*note,*legendCount;
+    PageHint* feedback;
+    QLabel *status,*zoomLabel,*note,*legendCount;
     QComboBox *format,*dpi,*paper,*orientation,*scheme,*scope,*grid,*northStyle,*scaleStyle,*insetSource;
     QComboBox *element,*alignment,*columns;
     QFontComboBox* font;
@@ -158,6 +179,7 @@ class Editor final:public QDialog{
         pending.start(75);controls();
         status->setText("正在更新预览…");
         opt.entryCount=int(arrangeLegend(rows,opt).size());
+        canvas->invalidateLabels();
         canvas->setPage(opt,focus);
     }
     void change(const std::function<void()>& edit,QString key={},bool sync=true){
@@ -182,9 +204,11 @@ class Editor final:public QDialog{
     }
     void stopModes(){
         QSignalBlocker lock(panMap);panMap->setChecked(false);
+        QSignalBlocker marks(adjustMarks);adjustMarks->setChecked(false);
+        canvas->adjustLabels(false);
         canvas->navigate(false);canvas->locate(false);
         if(locateButton){QSignalBlocker other(locateButton);locateButton->setChecked(false);}
-        feedback->setText("拖动元素或边框   ·   双击编辑   ·   方向键微调   ·   右键平移页面");
+        feedback->explain("拖动元素或边框   ·   双击编辑   ·   方向键微调   ·   右键平移页面","拖动调整 · 双击编辑");
     }
     void start(){
         if(working)return;
@@ -218,7 +242,7 @@ class Editor final:public QDialog{
         }
         status->setToolTip(lastError.isEmpty()?lastWarnings.join("\n"):lastError);
         status->setStyleSheet(lastWarnings.isEmpty()&&lastError.isEmpty()?"color:#526d78;":"color:#a15411;");
-        canvas->setPage(opt,focus);canvas->setResult(sample.result,lastError);controls();
+        canvas->setPage(opt,focus);canvas->setResult(sample.result,lastError);controls();labelTip();
     }
     void buildPage(){
         auto* col=tab("版式");
@@ -318,10 +342,11 @@ class Editor final:public QDialog{
         });});
         auto* ratioRow=panel("ratioRow");auto* scaleEdit=row(ratioRow,0,5);
         scaleEdit->addWidget(text("出图比例","muted"));
-        targetScale=new QSpinBox;targetScale->setObjectName("pageScale");
+        targetScale=new CompactInt;targetScale->setObjectName("pageScale");
         targetScale->setRange(0,1000000000);targetScale->setKeyboardTracking(false);
         targetScale->setPrefix("1 ∶ ");targetScale->setSpecialValueText("自动适配");
         targetScale->setGroupSeparatorShown(true);
+        targetScale->setMinimumWidth(120);
         targetScale->setToolTip("输入分母，以图框中心的实际地面距离估算。平移保持比例，滚轮缩放恢复自由范围。设为 0 自动适配。");
         scaleEdit->addWidget(targetScale,1);
         auto* common=tool("chevron","常用","常用出图比例");
@@ -410,8 +435,10 @@ class Editor final:public QDialog{
             if(syncing)return;
             if(!on){stopModes();return;}
             if(!opt.inset)change([&]{opt.inset=true;});
-            panMap->setChecked(false);canvas->locate(true);canvas->setFocus();
-            feedback->setText("单击主图选择放大中心，按 Esc 取消。");
+            QSignalBlocker lock(panMap),marks(adjustMarks);
+            panMap->setChecked(false);adjustMarks->setChecked(false);
+            canvas->adjustLabels(false);canvas->locate(true);canvas->setFocus();
+            feedback->explain("单击主图选择放大中心，按 Esc 取消。","点选放大中心");
         });
         locator=toggle("在主图上标记放大范围",&Layout::locator);sub->addWidget(locator);
         link=toggle("副图使用主图范围",&Layout::matchExtent,"linkFrames");sub->addWidget(link);
@@ -430,6 +457,7 @@ class Editor final:public QDialog{
         placement=panel();auto* place=column(placement,0,9);col->addWidget(placement);
         place->addWidget(divider());place->addWidget(text("位置与尺寸    ·    毫米","label"));
         auto* bounds=new QGridLayout;bounds->setHorizontalSpacing(6);bounds->setVerticalSpacing(6);place->addLayout(bounds);
+        bounds->setColumnStretch(1,1);bounds->setColumnStretch(3,1);
         const QStringList names{"左","上","宽","高"};
         for(int i=0;i<4;++i){
             position[i]=number("box"+QString::number(i),0,500,1,2);
@@ -483,7 +511,7 @@ class Editor final:public QDialog{
         columns=combo("legendColumns",{{"自动",0}});
         for(int i=1;i<=6;++i)columns->addItem(QString("%1 列").arg(i),i);
         legendSize=number("legendFontSize",8,28,1,0);gap=number("legendGap",1.12,2.5,.1,2," ×");
-        auto* arrangement=row();arrangement->addWidget(columns);arrangement->addWidget(legendSize);f->addRow("列数 / 字号",arrangement);
+        auto* arrangement=row();arrangement->addWidget(columns,3);arrangement->addWidget(legendSize,2);f->addRow("列数 / 字号",arrangement);
         legendPaper=new ColorChip("图例衬底",{},true);chip(legendPaper,&Layout::legendColor);
         legendOpacity=number("legendOpacity",0,100,5,0," %");
         auto* fill=row();fill->addWidget(legendPaper,3);fill->addWidget(legendOpacity,2);f->addRow("衬底",fill);
@@ -588,6 +616,10 @@ class Editor final:public QDialog{
         tabs->setTabEnabled(1,layout);tabs->setTabEnabled(2,layout);
         findChild<QWidget*>("pageColors")->setVisible(layout);
         panMap->setEnabled(layout);addText->setEnabled(layout&&opt.notes.size()<40);snap->setEnabled(layout);
+        adjustMarks->setEnabled(layout&&opt.labels);
+        manageMarks->setVisible(layout&&!opt.labelEdits.isEmpty());
+        manageMarks->setText(QString("手工标注 %1").arg(opt.labelEdits.size()));
+        if(!opt.labels&&adjustMarks->isChecked())stopModes();
         if(!layout){tabs->setCurrentIndex(0);stopModes();}
         if(opt.plain)note->setText(scene.crs.isEmpty()?"没有坐标系，无法导出。请先指定坐标系。":
             "仅输出地图画面，带空间参考。影像为 RGB 显示结果。保留原始像元请用「栅格格式转换」。");
@@ -675,14 +707,25 @@ class Editor final:public QDialog{
         connect(panMap,&QToolButton::toggled,this,[this](bool on){
             if(syncing)return;
             if(!on){stopModes();return;}
-            locateButton->setChecked(false);canvas->navigate(true);canvas->setFocus();
-            feedback->setText("拖动主图平移，滚轮缩放，按 Esc 结束范围调整。");
+            QSignalBlocker lock(locateButton),marks(adjustMarks);
+            locateButton->setChecked(false);adjustMarks->setChecked(false);
+            canvas->adjustLabels(false);canvas->navigate(true);canvas->setFocus();
+            feedback->explain("拖动主图平移，滚轮缩放，按 Esc 结束范围调整。","拖动或缩放 · Esc 完成");
+        });
+        adjustMarks=tool("letter","调标注","拖动主图地名，双击改字、颜色与引线。请先在图层样式里开启标注。");
+        adjustMarks->setCheckable(true);adjustMarks->setObjectName("adjustMarks");line->addWidget(adjustMarks);
+        connect(adjustMarks,&QToolButton::toggled,this,[this](bool on){
+            if(syncing)return;
+            if(!on){stopModes();return;}
+            QSignalBlocker lock(locateButton),pan(panMap);
+            locateButton->setChecked(false);panMap->setChecked(false);
+            canvas->adjustLabels(true);canvas->setFocus();labelTip();
         });
         line->addStretch();
         format=combo("layoutFormat",{{"印刷与报告 · PDF","pdf"},{"排版图片 · PNG","png"},{"可编辑排版 · SVG","svg"},
             {"纯地图 · GeoTIFF","tif"},{"纯地图 · PNG + 坐标文件","pgw"}});
-        format->setFixedWidth(220);line->addWidget(format);
-        dpi=combo("layoutDpi");dpi->setFixedWidth(119);
+        format->setFixedWidth(206);line->addWidget(format);
+        dpi=combo("layoutDpi");dpi->setFixedWidth(110);
         for(int i:{96,150,240,300,450,600})dpi->addItem(QString("%1 dpi").arg(i),i);
         if(dpi->findData(opt.dpi)<0)dpi->addItem(QString("%1 dpi").arg(opt.dpi),opt.dpi);
         line->addWidget(dpi);
@@ -690,6 +733,11 @@ class Editor final:public QDialog{
         connect(format,&QComboBox::currentIndexChanged,this,[this]{change([&]{
             opt.format=format->currentData().toString();opt.plain=opt.format=="tif"||opt.format=="pgw";
         });});
+    }
+    void labelTip(){
+        if(!adjustMarks->isChecked())return;
+        if(canvas->labels().isEmpty())feedback->explain("主图未显示地名，请检查图层样式的标注字段和显示比例。","请先设置标注字段");
+        else feedback->explain("拖动地名 · 双击编辑 · 选中后方向键微调或 Delete 隐藏 · Esc 完成","拖动或双击地名 · Esc 完成");
     }
 public:
     QString exported;
@@ -708,8 +756,14 @@ public:
         auto* fit=tool("zoom",{},"整页显示");
         detail->addWidget(out);detail->addWidget(zoomLabel);detail->addWidget(in);detail->addWidget(fit);
         snap=new QCheckBox("吸附");snap->setChecked(true);detail->addSpacing(3);detail->addWidget(snap);
-        feedback=text("","muted",true);feedback->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
-        feedback->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);detail->addWidget(feedback,1);
+        manageMarks=tool("letter",{},"管理已调整或隐藏的标注");manageMarks->setObjectName("manageMarks");
+        manageMarks->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        detail->addWidget(manageMarks);
+        connect(manageMarks,&QToolButton::clicked,this,[this]{
+            if(auto result=reviewLabels(this,scene,opt.labelEdits))
+                change([&]{opt.labelEdits=*result;});
+        });
+        feedback=new PageHint;detail->addWidget(feedback,1);
         connect(snap,&QCheckBox::toggled,canvas,&LayoutCanvas::setSnap);
         connect(in,&QToolButton::clicked,this,[this]{canvas->zoom(1.25);});
         connect(out,&QToolButton::clicked,this,[this]{canvas->zoom(.8);});
@@ -731,6 +785,20 @@ public:
         });
         connect(canvas,&LayoutCanvas::selected,this,&Editor::select);
         connect(canvas,&LayoutCanvas::cancelMode,this,&Editor::stopModes);
+        connect(canvas,&LayoutCanvas::moveLabel,this,[this](LabelSpot spot,QPointF offset){
+            auto edit=currentLabel(spot,opt.labelEdits);edit.placed=true;edit.offset=offset;
+            change([&]{opt.labelEdits[spot.key]=edit;},"move-"+spot.key);
+        });
+        connect(canvas,&LayoutCanvas::hideLabel,this,[this](LabelSpot spot){
+            auto edit=currentLabel(spot,opt.labelEdits);edit.hidden=true;
+            change([&]{opt.labelEdits[spot.key]=edit;});
+        });
+        connect(canvas,&LayoutCanvas::editLabel,this,[this](LabelSpot spot){
+            if(auto result=editPrintLabel(this,spot,opt.labelEdits))change([&]{
+                if(result->revision.isEmpty())opt.labelEdits.remove(spot.key);
+                else opt.labelEdits[spot.key]=*result;
+            });
+        });
         connect(canvas,&LayoutCanvas::placed,this,[this](QString key,QRectF value){
             change([&]{opt.positions[key]=value;},"drag-"+key);
         });

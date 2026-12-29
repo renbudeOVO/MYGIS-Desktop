@@ -65,19 +65,21 @@ public:
 };
 }
 void queueLabel(QVector<Label>& queue,const Feature& feature,const Symbol& s,const QTransform& tx,
-                const QFont& font,const QFontMetricsF& metrics,double opacity){
-    QString text=labelText(s,feature);
+                const QFont& font,const QFontMetricsF& metrics,double opacity,const LabelEdit& edit){
+    if(edit.hidden)return;
+    const QString original=labelText(s,feature);
+    QString text=edit.text.isEmpty()?original:edit.text;
     if(text.isEmpty())return;
     auto rect=metrics.boundingRect(text);
     const auto box=boundsOf(feature.geom);
     QPointF c=tx.map(QPointF((box.MinX+box.MaxX)*.5,(box.MinY+box.MaxY)*.5));
     const int dim=feature.geom->getDimension();
-    double angle=s.lettering.angle;
+    double angle=s.lettering.angle+edit.angle;
     if(dim==1&&s.lettering.anchor=="along"){
         auto* line=longestLine(feature.geom.get());
         if(!line)return;
         auto half=line->get_Length()*.5;
-        if(half*2*tx.m11()<rect.width()*.88)return;
+        if(!edit.placed&&half*2*tx.m11()<rect.width()*.88)return;
         const double span=std::min(half,rect.width()*.42/tx.m11());
         auto at=[&](double d){
             OGRPoint position;line->Value(d,&position);
@@ -87,18 +89,20 @@ void queueLabel(QVector<Label>& queue,const Feature& feature,const Symbol& s,con
         auto degrees=std::atan2(tangent.y(),tangent.x())*180./std::numbers::pi;
         angle+=std::remainder(degrees,180.);
     }else if(dim>0||wkbFlatten(feature.geom->getGeometryType())==wkbMultiPoint){
-        if(dim==2&&s.lettering.avoid&&(box.MaxX-box.MinX)*tx.m11()<rect.width()*.80)return;
+        if(!edit.placed&&dim==2&&s.lettering.avoid&&(box.MaxX-box.MinX)*tx.m11()<rect.width()*.80)return;
         Geometry anchor(OGRGeometry::FromHandle(OGR_G_PointOnSurface(OGRGeometry::ToHandle(feature.geom.get()))),
                         OGRGeometryFactory::destroyGeometry);
         if(present(anchor)&&wkbFlatten(anchor->getGeometryType())==wkbPoint)
             c=tx.map(QPointF(anchor->toPoint()->getX(),anchor->toPoint()->getY()));
     }
-    queue.append({std::move(text),c,rect,&s,opacity,angle,dim==0,font});
+    queue.append({std::move(text),c,rect,&s,opacity,angle,dim==0,font,{},{},original,edit});
 }
-int drawLabels(QPainter& p,QVector<Label>& labels,double scale,QSize size,const QVector<QRectF>& reserved){
+int drawLabels(QPainter& p,QVector<Label>& labels,double scale,QSize size,const QVector<QRectF>& reserved,LabelReport& report,bool collect){
     Occupied grid(scale);
     std::reverse(labels.begin(),labels.end());
     std::stable_sort(labels.begin(),labels.end(),[](const Label& a,const Label& b){
+        if(a.edit.placed!=b.edit.placed)return a.edit.placed;
+        if(a.edit.revision.isEmpty()!=b.edit.revision.isEmpty())return !a.edit.revision.isEmpty();
         return a.symbol->lettering.priority>b.symbol->lettering.priority;
     });
     const auto viewport=QRectF(QPointF{},size);
@@ -116,19 +120,41 @@ int drawLabels(QPainter& p,QVector<Label>& labels,double scale,QSize size,const 
         const double top=(label.point&&style.marker=="pin")?dy+2*style.pointSize*scale:dy;
         const QPointF locations[]={{},{dx,0},{-dx,0},{0,-top},{0,dy}};
         auto index=t.anchor=="right"?1:t.anchor=="left"?2:t.anchor=="top"?3:t.anchor=="bottom"?4:0;
-        const bool movable=label.point&&t.anchor=="auto";
+        const bool fixed=label.edit.placed;
+        const bool movable=!fixed&&label.point&&t.anchor=="auto";
         const int first=movable?(style.pointSize>0?1:0):index;
         const double padding=(t.haloWidth+1.5)*scale;
         for(int i=first;i<=(movable?4:index);++i){
-            const auto center=label.anchor+locations[i]+QPointF(t.dx*scale,t.dy*scale);
+            const auto center=label.anchor+(fixed?label.edit.offset*scale:locations[i]+QPointF(t.dx*scale,t.dy*scale));
             auto bounds=screen.adjusted(-padding,-padding,padding,padding);
             bounds.moveCenter(center);
-            if(!viewport.contains(bounds)||!grid.take(bounds,t.avoid))continue;
+            if(!viewport.contains(bounds)){
+                if(fixed)++report.outside;
+                continue;
+            }
+            if(!grid.take(bounds,t.avoid||fixed)){
+                if(!fixed)continue;
+                ++report.overlaps;grid.take(bounds,false);
+            }
+            if(collect)report.spots.append({label.key,label.revision,label.original,label.text,label.anchor,bounds});
+            const auto ink=label.edit.ink.isValid()?label.edit.ink:t.ink;
+            if(fixed&&label.edit.leader){
+                const QPointF end(std::clamp(label.anchor.x(),bounds.left(),bounds.right()),
+                                  std::clamp(label.anchor.y(),bounds.top(),bounds.bottom()));
+                QLineF leader(label.anchor,end);
+                if(leader.length()>6*scale){
+                    leader.setP1(leader.pointAt(std::min(.7,((label.point?style.pointSize:1.)+1.8)*scale/leader.length())));
+                    p.save();p.setOpacity(label.opacity*.86);
+                    p.setPen(QPen(t.halo,2.35*scale,Qt::SolidLine,Qt::RoundCap));p.drawLine(leader);
+                    p.setPen(QPen(ink,.93*scale,Qt::SolidLine,Qt::RoundCap));p.drawLine(leader);
+                    p.restore();
+                }
+            }
             QPainterPath glyph;
             glyph.addText(-label.glyphs.center(),label.font,label.text);
             p.save();p.translate(center);p.rotate(label.rotation);p.setOpacity(label.opacity);
             if(t.haloWidth>0)p.strokePath(glyph,QPen(t.halo,2.*t.haloWidth*scale,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-            p.fillPath(glyph,t.ink);p.restore();++placed;
+            p.fillPath(glyph,ink);p.restore();++placed;
             break;
         }
     }

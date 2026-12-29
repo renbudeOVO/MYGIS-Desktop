@@ -45,6 +45,9 @@ class ColorChip final:public QPushButton{
     bool automatic;
 public:
     ColorChip(QString name,QColor color,bool allowAuto=false);
+    QSize minimumSizeHint()const override{
+        auto s=QPushButton::minimumSizeHint();s.setWidth(qMin(s.width(),108));return s;
+    }
     void setColor(QColor color);
     QColor color()const{return current;}
 signals:

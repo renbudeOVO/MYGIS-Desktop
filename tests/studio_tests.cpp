@@ -28,6 +28,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QSettings>
+#include <QScrollArea>
 #include <QStandardPaths>
 #include <QTabBar>
 #include <QTimer>
@@ -48,6 +49,21 @@ struct Hidden:QObject {
 };
 void shot(QWidget* w,QString caption){
     QTest::qWait(55);
+    for(auto* area:w->findChildren<QScrollArea*>()){
+        if(!area->isVisible()||!area->widget()||area->horizontalScrollBarPolicy()!=Qt::ScrollBarAlwaysOff)continue;
+        if(area->widget()->width()>area->viewport()->width()+1){
+            fprintf(stderr,"%s Overflow %d %d %s\n",qPrintable(caption),area->widget()->width(),area->viewport()->width(),qPrintable(area->widget()->objectName()));
+            CHECK(area->widget()->width()<=area->viewport()->width()+1);
+        }
+    }
+    for(auto* c:w->findChildren<QWidget*>()){
+        if(!c->isVisible()||!c->parentWidget()||c->isWindow())continue;
+        if(!qobject_cast<QAbstractSpinBox*>(c)&&!qobject_cast<QComboBox*>(c)&&!qobject_cast<QPushButton*>(c))continue;
+        if(c->geometry().right()>c->parentWidget()->width()+2){
+            fprintf(stderr,"clipped %s %s %s right %d in %d\n",qPrintable(caption),c->metaObject()->className(),qPrintable(c->objectName()),c->geometry().right(),c->parentWidget()->width());
+            CHECK(c->geometry().right()<=c->parentWidget()->width()+2);
+        }
+    }
     if(!folder.isEmpty())CHECK(w->grab().save(folder+"/"+caption+".png"));
 }
 template<class W>
@@ -231,6 +247,62 @@ void waitLayout(QDialog* d){
     CHECK(QTest::qWaitFor([&]{return save->isEnabled();},15000));
     QTest::qWait(80);
 }
+void adjustLabelTest(QDialog* d,LayoutCanvas* canvas){
+    auto* adjust=child<QToolButton>(d,"adjustMarks");
+    auto* manage=child<QToolButton>(d,"manageMarks");
+    CHECK(!manage->isVisible());adjust->click();
+    CHECK(adjust->isChecked()&&!canvas->labels().isEmpty());
+    const auto map=canvas->screenBox("map");
+    int center=0;
+    auto distance=[&](int n){return QLineF(canvas->labelBox(n).center(),map.center()).length();};
+    for(int i=1;i<canvas->labels().size();++i)if(distance(i)<distance(center))center=i;
+    const auto key=canvas->labels().at(center).key;
+    auto index=[&]{
+        for(int k=0;k<canvas->labels().size();++k)if(canvas->labels().at(k).key==key)return k;
+        return -1;
+    };
+    const auto from=canvas->labelBox(center).center().toPoint(),to=from+QPoint(45,-34);
+    QTest::mousePress(canvas,Qt::LeftButton,{},from);
+    QTest::mouseMove(canvas,to,30);QTest::mouseRelease(canvas,Qt::LeftButton,{},to);
+    waitLayout(d);
+    CHECK(manage->isVisible()&&index()>=0);
+    CHECK(QLineF(canvas->labelBox(index()).center(),to).length()<2.);
+    inside([](QDialog* dialog){
+        CHECK(dialog->objectName()=="printLabelDialog");
+        child<QLineEdit>(dialog,"printLabelName")->setText("换乘中心");
+        child<QDoubleSpinBox>(dialog,"printLabelSize")->setValue(17);
+        shot(dialog,"edit-label");child<QPushButton>(dialog,"applyPrintLabel")->click();
+    });
+    QTest::mouseClick(canvas,Qt::RightButton,{},to);
+    CHECK(problemSeen.isEmpty());waitLayout(d);
+    CHECK(index()>=0&&canvas->labels().at(index()).text=="换乘中心");
+    QTest::mouseClick(canvas,Qt::LeftButton,{},to);
+    QTest::keyClick(canvas,Qt::Key_Right,Qt::ShiftModifier);
+    QTest::keyClick(canvas,Qt::Key_Right,Qt::ShiftModifier);
+    waitLayout(d);CHECK(index()>=0);
+    CHECK(std::abs(canvas->labelBox(index()).center().x()-to.x()-20*canvas->pageBounds().width()/1200.)<2.);
+    shot(d,"label-placement");
+    QTest::keyClick(canvas,Qt::Key_Delete);waitLayout(d);
+    CHECK(index()<0);
+    inside([](QDialog* dialog){
+        CHECK(dialog->objectName()=="reviewLabels");
+        auto* list=child<QListWidget>(dialog,"manualLabelList");
+        CHECK(list->count()==1&&list->item(0)->text().contains("已隐藏"));
+        shot(dialog,"manual-labels");
+        named(dialog,"取消隐藏")->click();
+        CHECK(!list->item(0)->text().contains("已隐藏"));
+        child<QPushButton>(dialog,"applyReviewLabels")->click();
+    });
+    manage->click();CHECK(problemSeen.isEmpty());waitLayout(d);
+    CHECK(index()>=0&&canvas->labels().at(index()).text=="换乘中心");
+    inside([](QDialog* dialog){
+        child<QPushButton>(dialog,"resetMarks")->click();
+        child<QPushButton>(dialog,"applyReviewLabels")->click();
+    });
+    manage->click();CHECK(problemSeen.isEmpty());waitLayout(d);
+    CHECK(!manage->isVisible()&&index()>=0&&canvas->labels().at(index()).text!="换乘中心");
+    QTest::keyClick(canvas,Qt::Key_Escape);CHECK(!adjust->isChecked());
+}
 void layoutTest(QWidget* host,Project scene,const QString& file){
     inside([](QDialog* d){
         CHECK(d->objectName()=="layoutEditor");
@@ -241,6 +313,7 @@ void layoutTest(QWidget* host,Project scene,const QString& file){
         child<QLineEdit>(d,"layoutSubtitle")->setText("沿江街区的公交网络与轨道接驳");
         child<QLineEdit>(d,"layoutByline")->setText("青屿湾练习工程   /   虚构城市示例");
         waitLayout(d);shot(d,"layout");
+        adjustLabelTest(d,canvas);
         auto* scale=child<QSpinBox>(d,"pageScale");
         scale->setValue(25000);waitLayout(d);
         CHECK(!child<QCheckBox>(d,"fillMapFrame")->isEnabled());

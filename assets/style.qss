@@ -145,8 +145,8 @@ QTabBar#mapTabs::tab {padding:7px 12px 8px 12px;min-height:17px;background:trans
     border-top-left-radius:6px;border-top-right-radius:6px;margin:0 1px;font-size:12px;}
 QTabBar#mapTabs::tab:selected {background:#fff;color:#105d57;font-weight:600;border-top:2px solid #0c8e79;padding-top:5px;}
 QTabBar#mapTabs::tab:hover:!selected {background:#e1ebeb;}
-QToolButton#reliefButton {font-weight:600;font-size:12px;background:transparent;padding:3px 6px;color:#335b64;}
-QToolButton#reliefButton:hover,QToolButton#newMapButton:hover {background:#d9e8e8;}
+QToolButton#mapPaletteButton,QToolButton#reliefButton {font-weight:600;font-size:12px;background:transparent;padding:3px 6px;color:#335b64;}
+QToolButton#mapPaletteButton:hover,QToolButton#reliefButton:hover,QToolButton#newMapButton:hover {background:#d9e8e8;}
 QTreeWidget#layers {background:#fff;border:none;selection-background-color:transparent;padding:0 3px;outline:none;show-decoration-selected:0;}
 QTreeWidget#layers::branch {background:white;image:none;border:none;}
 QTreeWidget#layers::item {border:none;background:transparent;}
@@ -168,3 +168,8 @@ QPushButton#layoutTemplate:checked {color:#046c5e; background:#e9f7f3; border-co
 QListWidget#legendEntries {border:1px solid #dae5e6; alternate-background-color:#f5f9f8;}
 QListWidget#legendEntries::item {padding:4px 2px;}
 QListWidget#legendEntries::item:selected {background:#ddf2ec; color:#09665c;}
+QListWidget#manualLabelList {border:1px solid #dae5e6; border-radius:7px; alternate-background-color:#f5f9f8;}
+QListWidget#manualLabelList::item {padding:8px 6px;}
+QListWidget#manualLabelList::item:selected {background:#ddf2ec; color:#09665c;}
+QPushButton#applyPrintLabel,QPushButton#applyReviewLabels {background:#087e70;color:#fff;border-color:#087e70;font-weight:600;}
+QPushButton#applyPrintLabel:hover,QPushButton#applyReviewLabels:hover {background:#086d62;}

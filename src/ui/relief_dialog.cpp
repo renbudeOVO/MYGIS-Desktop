@@ -1,5 +1,6 @@
 #include <QJsonArray>
 #include "ui/dialogs.h"
+#include "ui/compact_fields.h"
 #include "ui/jobs.h"
 #include "ui/widgets.h"
 #include "analysis/raster.h"
@@ -159,13 +160,13 @@ class TerrainDialog final:public QDialog {
     QComboBox* select(const char* object){
         auto* box=new QComboBox;box->setObjectName(object);
         box->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
-        box->setMinimumContentsLength(6);box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        box->setMinimumContentsLength(5);box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         return box;
     }
     QDoubleSpinBox* number(double v,double a,double b,double step,const QString& suffix,int digits=0){
-        auto* spin=new QDoubleSpinBox;spin->setLocale(QLocale::c());spin->setKeyboardTracking(false);
+        auto* spin=new CompactDouble;spin->setLocale(QLocale::c());spin->setKeyboardTracking(false);
         spin->setDecimals(digits);spin->setRange(a,b);spin->setSingleStep(step);spin->setValue(v);
-        spin->setSuffix(suffix);spin->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
+        spin->setSuffix(suffix);spin->setMinimumWidth(76);
         return spin;
     }
     void optionsPanel(QVBoxLayout* col){
@@ -398,7 +399,7 @@ public:
         tools->addStretch();tools->addWidget(text("左键旋转   /   右键平移   /   滚轮缩放","muted"));
         area->addWidget(tips);body->addLayout(area,1);body->addWidget(divider(true));
         auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setFixedWidth(308);scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setFixedWidth(332);scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         auto* sidebar=panel();auto* controls=column(sidebar,14,10);optionsPanel(controls);
         scroll->setWidget(sidebar);body->addWidget(scroll);outer->addWidget(divider());
         auto* foot=panel();auto* actions=row(foot,12,6);outer->addWidget(foot);

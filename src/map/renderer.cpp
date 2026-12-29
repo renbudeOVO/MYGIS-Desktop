@@ -200,8 +200,29 @@ static Frame drawScene(const Project& project,const RenderOptions& opt,const Dis
                 drawFeature(painter,*f.geom,tx,l.symbol,symbolColor(l.symbol,f),false,opt.scale);
                 if(textVisible&&remaining>0){
                     auto count=labels.size();
-                    queueLabel(labels,f,sym,tx,font,metrics,l.opacity);
-                    if(count!=labels.size())--remaining;
+                    LabelEdit edit;
+                    QString key,revision;
+                    if(opt.keepLabelLocations||!opt.edits.isEmpty()){
+                        key=l.id.toString(QUuid::WithoutBraces)+"/"+QString::number(row);
+                        auto modification=opt.edits.constFind(key);
+                        if(modification!=opt.edits.constEnd()){
+                            revision=labelRevision(l,row);
+                            if(!revision.isEmpty()&&revision==modification->revision)edit=modification.value();
+                            else ++frame.annotation.stale;
+                        }
+                    }
+                    if(edit.size>0){
+                        auto lettering=sym.lettering;lettering.size=edit.size;
+                        const auto adjusted=labelFont(lettering,opt.scale);
+                        queueLabel(labels,f,sym,tx,adjusted,QFontMetricsF(adjusted),l.opacity,edit);
+                    }else queueLabel(labels,f,sym,tx,font,metrics,l.opacity,edit);
+                    if(count!=labels.size()){
+                        if(opt.keepLabelLocations){
+                            auto& last=labels.last();
+                            last.key=key;last.revision=revision.isEmpty()?labelRevision(l,row):revision;
+                        }
+                        --remaining;
+                    }
                 }
             }
         } catch(const Cancelled&) { throw; }
@@ -218,7 +239,7 @@ static Frame drawScene(const Project& project,const RenderOptions& opt,const Dis
                 drawFeature(painter,*g,tx,l.symbol,l.symbol.color,true,opt.scale);
         }
     }
-    if(opt.labels)frame.labelCount=drawLabels(painter,labels,opt.scale,opt.size,opt.reserved);
+    if(opt.labels)frame.labelCount=drawLabels(painter,labels,opt.scale,opt.size,opt.reserved,frame.annotation,opt.keepLabelLocations);
     if(!target)painter.end();
     frame.trueNorth=northAngle(project.crs,frame.view.center());
     return frame;
