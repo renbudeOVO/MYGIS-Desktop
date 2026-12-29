@@ -52,6 +52,7 @@ add_library(mygis_core STATIC
   src/analysis/route.cpp
   src/analysis/raster_convert.cpp
   src/map/layout.cpp
+  src/map/layout_settings.cpp
   src/analysis/batch.cpp
   src/analysis/classify.cpp
   src/core/edit.cpp
@@ -74,7 +75,7 @@ add_library(mygis_core STATIC
 )
 target_include_directories(mygis_core PUBLIC src)
 target_include_directories(mygis_core SYSTEM PUBLIC "${GDAL_INCLUDE_DIR}" "${PROJ_INCLUDE_DIR}")
-target_link_libraries(mygis_core PUBLIC Qt6::Core Qt6::Gui ${GDAL_LIB} ${PROJ_LIB} ${GEOS_LIB})
+target_link_libraries(mygis_core PUBLIC Qt6::Core Qt6::Gui Qt6::Svg ${GDAL_LIB} ${PROJ_LIB} ${GEOS_LIB})
 
 add_library(mygis_ui STATIC
   src/ui/widgets.cpp
@@ -91,6 +92,7 @@ add_library(mygis_ui STATIC
   src/ui/window_route.cpp
   src/ui/guide.cpp
   src/ui/layout_dialog.cpp
+  src/ui/layout_canvas.cpp
   src/ui/relief_dialog.cpp
   src/ui/batch.cpp
   src/ui/details.cpp

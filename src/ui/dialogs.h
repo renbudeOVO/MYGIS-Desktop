@@ -13,6 +13,7 @@ void statistics(QWidget* host,const Layer& layer);
 std::optional<Layer> profileDialog(QWidget* parent,const Project& project);
 QString vectorExportDialog(QWidget* host,const Project& scene,const Layer* active);
 void compareLayers(QWidget* parent,const Project& scene);
-void exportLayout(QWidget* host,const Project& project,const QString& name);
+std::optional<QJsonObject> exportLayout(QWidget* host,const Project& project,const QString& name,
+                                        QString* exported=nullptr);
 QString guide(QWidget* host);
 }

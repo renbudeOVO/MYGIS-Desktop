@@ -4,10 +4,73 @@
 #include "analysis/classify.h"
 #include "core/demo.h"
 #include <QGuiApplication>
+#include <QXmlStreamReader>
+#include <QJsonDocument>
+#include "core/project.h"
+#include "core/maps.h"
 using namespace fixture;
+void studioLayout(const Project& p,QTemporaryDir& tmp,const QString& images){
+    Layout o;o.title="青屿湾  ·  公共交通";o.subtitle="滨江线、新城线与公园线  /  站点分布与沿线街区";
+    o.byline="练习数据为虚构城市，图中比例按主图中心估算。";
+    o.annotation="三条线路连接沿江街区、校园与住宅。站点位置仅供软件练习。";
+    o.dpi=150;o.ratio=true;o.northStyle=1;o.coordinates=true;o.grid=2;
+    o.positions["title"]={46,15,860,50};
+    o.positions["note"]={921,665,236,116};
+    o.fonts["title"]={"Microsoft YaHei UI",31,QColor("#193e43"),0,true,false};
+    o.inset=true;o.insetCenter={.47,.41};o.insetZoom=2.5;
+    o.notes={{"text-1","公交换乘与路网"}};o.positions["text-1"]={924,29,233,35};
+    o.fonts["text-1"]={"Microsoft YaHei UI",16,QColor("#087e74"),2,true,false};
+    auto raw=layoutRows(p);CHECK(raw.size()>20);
+    o.aliases[raw[1].key]="公交站点";
+    o.legendOrder={raw[1].key,raw[0].key};
+    for(const auto& it:raw)if(it.layer==p.layers.at(10).id||it.layer==p.layers.at(8).id||
+                              it.layer==p.layers.at(0).id)o.legendHidden<<it.key;
+    auto sorted=arrangeLegend(raw,o);CHECK(sorted.size()<raw.size());
+    CHECK(sorted.first().entry.text=="公交站点"&&sorted.first().key==raw[1].key);
+    auto saved=layoutJson(o);auto again=readLayout(saved);
+    CHECK(layoutJson(again)==saved);
+    auto project=p;project.printLayout=saved;
+    auto file=tmp.filePath("排版工程.mygis");saveProject(project,file);
+    auto refreshed=readProject(file);
+    CHECK(refreshed.printLayout==saved&&mapAt(refreshed,1).printLayout.isEmpty());
+    LayoutCache cache;
+    auto result=layoutSample(p,o,1200,&cache);
+    CHECK(result.mapView.isValid()&&result.denominator>10000&&result.rows.size()==raw.size());
+    CHECK(result.image==layoutSample(p,o,1200,&cache).image);
+    if(!result.warnings.isEmpty())fprintf(stdout,"page warnings: %s\n",qPrintable(result.warnings.join(" / ")));
+    auto svg=tmp.filePath("可编辑.svg");writeLayout(p,o,svg);
+    auto bytes=read(svg);CHECK(bytes.contains("<svg")&&bytes.contains("<image")&&bytes.contains("<text"));
+    QXmlStreamReader xml(bytes);while(!xml.atEnd())xml.readNext();CHECK(!xml.hasError());
+    if(!images.isEmpty()){
+        CHECK(result.image.save(images+"/custom.png"));
+        writeLayout(p,o,images+"/custom.pdf");
+        CHECK(QFile::copy(svg,images+"/custom.svg"));
+    }
+    auto copy=o;o.positions["legend"]={950,102,151,78};
+    CHECK(!layoutSample(p,o,960,&cache).warnings.isEmpty());o=copy;
+    o.grayscale=true;
+    auto gray=layoutPreview(p,o,880);CHECK(gray.isGrayscale());
+    setPreset(o,"compare");o.grayscale=false;o.notes.clear();o.theme=1;
+    o.insetMap=mapAt(p,1).mapId;o.matchExtent=true;o.insetTitle="同一区域的地形与河流";
+    o.title="青屿湾公交与地形";o.subtitle="公共交通网络与自然地貌对照";o.paper="a3";
+    auto pair=layoutSample(p,o,1260,&cache);CHECK(pair.image.width()==1260);
+    if(!images.isEmpty()){CHECK(pair.image.save(images+"/compare.png"));writeLayout(p,o,images+"/compare.pdf");}
+    if(!pair.warnings.isEmpty())fprintf(stdout,"pair warnings: %s\n",qPrintable(pair.warnings.join(" / ")));
+    auto missing=p;eraseMap(missing,1);FAILS(layoutPreview(missing,o));
+    setPreset(o,"edge");o.theme=3;o.paper="slide";o.annotation.clear();
+    auto slide=layoutPreview(p,o,1280);CHECK(slide.size()==QSize(1280,720));
+    if(!images.isEmpty())CHECK(slide.save(images+"/slide.png"));
+    o.portrait=true;o.paper="square";CHECK(outputPixels(o).width()==outputPixels(o).height());
+    auto huge=containPart("legend",{-3000,-1000,50000,60000},o);
+    CHECK(huge.topLeft()==QPointF(0,0)&&huge.size()==sheetSize(o));
+    auto small=readLayout(QJsonObject{{"legendSize",-150},{"columns",9999},{"zoom",-1000}});
+    CHECK(small.legendSize==8&&small.columns==6&&small.insetZoom==1);
+}
 void run(const QString& images) {
     QTemporaryDir tmp;
     auto p=sampleProject(tmp.path());
+    if(!images.isEmpty())QDir().mkpath(images);
+    studioLayout(p,tmp,images);
     Layout opt;opt.title="青屿湾公共交通";opt.byline="虚构示例   ·   道路与站点";
     opt.coordinates=true;opt.dpi=96;
     opt.annotation="虚构城市，按站点计算地块的服务覆盖。";

@@ -1,194 +1,481 @@
 #include "map/layout.h"
-#include "map/legend.h"
-#include "analysis/raster.h"
+#include "map/symbols.h"
 #include "core/geo.h"
 #include "core/context.h"
+#include "core/maps.h"
 #include "core/output.h"
+#include <QDataStream>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPdfWriter>
+#include <QSvgGenerator>
 #include <QPageSize>
 #include <QFile>
 #include <QFileInfo>
 #include <QImageWriter>
+#include <QLocale>
 #include <gdal_priv.h>
 #include <cmath>
+#include <array>
+#include <limits>
 
 namespace mygis {
 namespace {
 struct Page {
-    QSize units;
-    QSize pixels;
-    QRect map;
-    QRect legend;
-    Frame drawn;
-    QVector<LegendEntry> entries;
-    QString crs;
+    QSizeF units;
+    QSize pixels,primarySize,secondarySize;
+    double factor=1,denominator=0;
+    QMap<QString,QRectF> rects;
+    QRectF map,inset;
+    Project main,second;
+    Frame drawn,detail;
+    QVector<LegendRow> rows,entries;
+    QString crs,insetTitle;
+    QStringList warnings;
+    QColor accent,ink,paper,legendColor;
+    bool direct=false;
+    void warning(const QString& s){if(!warnings.contains(s))warnings<<s;}
+    bool shown(const QString& key)const{return rects.contains(key);}
 };
-QVector<LegendEntry> keys(const Project& project) {
-    QVector<LegendEntry> result;
-    for(const auto& layer:project.layers)result+=layerLegend(layer);
+struct Colors {QColor accent,ink,paper,legend;};
+Colors colors(const Layout& o){
+    static const std::array<Colors,5> themes{{
+        {"#08796c","#1d383f","#ffffff","#f0f5f2"},{"#215f98","#183653","#ffffff","#edf3f9"},
+        {"#a85229","#493425","#fefbf4","#f2ebe0"},{"#64d2bb","#f1f5f5","#162831","#233b45"},
+        {"#262a2c","#202426","#ffffff","#f2f2f2"}
+    }};
+    auto t=themes[std::clamp(o.theme,0,4)];
+    if(o.accent.isValid())t.accent=o.accent;
+    if(o.paperColor.isValid())t.paper=o.paperColor;
+    if(o.ink.isValid())t.ink=o.ink;
+    if(o.legendColor.isValid())t.legend=o.legendColor;
+    return t;
+}
+QColor tint(QColor a,double opacity){
+    a.setAlphaF(float(std::clamp(opacity,0.,1.)));return a;
+}
+QFont fontAt(double size,bool bold=false,QString family="Microsoft YaHei UI"){
+    QFont font(family);font.setPixelSize(std::max(1,qRound(size)));
+    font.setWeight(bold?QFont::DemiBold:QFont::Normal);return font;
+}
+void rounded(QPainter& p,QRectF rc,QColor color,double radius=4.){
+    p.setPen(Qt::NoPen);p.setBrush(color);p.drawRoundedRect(rc,radius,radius);
+}
+bool hasLayers(const MapState& scene){
+    return std::any_of(scene.layers.cbegin(),scene.layers.cend(),[](const Layer& l){return l.shown()&&l.opacity>0;});
+}
+Frame drawFrame(const Project& scene,const Layout& o,QSize size,double factor,LayoutCache* cache,bool second){
+    RenderOptions ro{size,factor,scene.background,o.selected,o.labels};
+    QByteArray key;
+    QDataStream ds(&key,QIODevice::WriteOnly);
+    ds<<scene.mapId<<size<<scene.view<<factor<<o.selected<<o.labels;
+    if(cache&&key==(second?cache->secondaryKey:cache->primaryKey))return second?cache->secondary:cache->primary;
+    DisplayCache prior;
+    if(cache)prior=(second?cache->secondary:cache->primary).cache;
+    auto result=render(scene,ro,prior);
+    if(result.image.isNull()||!result.errors.isEmpty())problem("部分内容绘制失败。\n"+result.errors.join("\n"));
+    if(cache){
+        if(second){cache->secondaryKey=key;cache->secondary=result;}
+        else{cache->primaryKey=key;cache->primary=result;}
+    }
     return result;
 }
-Page prepare(const Project& scene,const Layout& opt,int edge) {
-    if(edge<180 || edge>7200)problem("地图输出尺寸无效。");
-    if(std::none_of(scene.layers.cbegin(),scene.layers.cend(),[](const Layer& l){return l.shown() && l.opacity>0;}))
-        problem("请先显示要输出的图层。");
-    Page p;
-    if(opt.plain) {
-        const double ratio=scene.view.isValid()?scene.view.width()/scene.view.height():1;
-        p.units=ratio>1?QSize(1200,qMax(1,qRound(1200/ratio))):QSize(qMax(1,qRound(1200*ratio)),1200);
-        p.pixels=ratio>1?QSize(edge,qMax(1,qRound(edge/ratio))):QSize(qMax(1,qRound(edge*ratio)),edge);
-        p.map=QRect(QPoint(),p.units);
-    } else {
-        p.units=opt.portrait?QSize(849,1200):QSize(1200,849);
-        p.pixels=p.units.scaled(edge,edge,Qt::KeepAspectRatio);
-        p.map=QRect(43,102,p.units.width()-86,p.units.height()-172);
-        if(opt.legend) {
-            p.entries=keys(scene);
-            if(opt.portrait) {
-                p.map.adjust(0,0,0,-208);
-                p.legend=QRect(43,p.map.bottom()+18,p.map.width(),192);
-            } else {
-                p.map.adjust(0,0,-239,0);
-                p.legend=QRect(p.map.right()+20,102,220,p.map.height());
-            }
+void prepareInset(Page& p,const Project& project,const Layout& o,LayoutCache* cache){
+    if(!p.shown("inset"))return;
+    const auto area=p.rects.value("inset");
+    p.inset=o.preset=="compare"?area:area.adjusted(3,3,-3,-26);
+    p.secondarySize=(p.inset.size()*p.factor).toSize();
+    if(!o.insetMap.isNull()&&o.insetMap!=project.mapId){
+        bool found=false;
+        for(int i=0;i<project.mapCount();++i){
+            const auto& sheet=mapAt(project,i);
+            if(sheet.mapId!=o.insetMap)continue;
+            static_cast<MapState&>(p.second)=sheet;found=true;break;
         }
+        if(!found)problem("副图所引用的地图已移除。请在「副图」里另选一张地图或改用局部放大。");
+        if(!hasLayers(p.second))problem("副图中没有可见图层。请先打开要显示的图层，或选择其他地图。");
+        if(o.matchExtent){
+            if(p.main.crs.isEmpty()||p.second.crs.isEmpty())problem("关联主副图范围需要两个地图都具有坐标系。");
+            p.second.view=Transform(p.main.crs,p.second.crs)(p.drawn.view);
+        }
+        p.insetTitle=p.second.mapName;
+    }else{
+        p.second=p.main;
+        auto b=p.drawn.view;
+        const QPointF c(b.left()+b.width()*o.insetCenter.x(),b.bottom()-b.height()*o.insetCenter.y());
+        const double f=std::max(1.,o.insetZoom)*p.map.width()/std::max(1.,p.inset.width());
+        p.second.view=QRectF({},QSizeF(b.width()/f,b.width()/f*p.inset.height()/p.inset.width()));
+        p.second.view.moveCenter(c);
+        p.insetTitle="局部放大  ·  "+QString::number(o.insetZoom,'g',4)+"×";
     }
-    double scale=edge/1200.;
-    QSize target=opt.plain?p.pixels:p.map.size()*scale;
-    p.drawn=render(scene,{target,scale,QColor("#f3f4ee"),opt.selected,opt.labels});
-    if(p.drawn.image.isNull() || !p.drawn.errors.isEmpty())problem("部分内容绘制失败。\n"+p.drawn.errors.join("\n"));
+    if(!o.insetTitle.trimmed().isEmpty())p.insetTitle=o.insetTitle.trimmed();
+    if(!p.direct)p.detail=drawFrame(p.second,o,p.secondarySize,p.factor,cache,true);
+    else p.detail.view=fitBounds(p.second.view,p.secondarySize);
+}
+Page prepare(const Project& scene,const Layout& o,int edge,LayoutCache* cache=nullptr,bool direct=false){
+    if(edge<180||edge>10000)problem("地图输出尺寸无效。");
+    if(!hasLayers(scene))problem("请先显示要输出的图层。");
+    Page p;p.main=scene;p.direct=direct;p.factor=edge/1200.;
+    if(o.whole)p.main.view=allBounds(scene);
+    else if(o.fixedView.isValid()){
+        if(o.fixedCrs==scene.crs)p.main.view=o.fixedView;
+        else if(!o.fixedCrs.isEmpty()&&!scene.crs.isEmpty())
+            p.main.view=Transform(o.fixedCrs,scene.crs)(o.fixedView);
+        else problem("锁定范围的坐标系已变。请重新选择当前视野。");
+    }
+    if(!p.main.view.isValid())p.main.view=allBounds(scene);
+    if(o.plain){
+        const double ratio=p.main.view.isValid()?p.main.view.width()/p.main.view.height():1.;
+        p.units=ratio>1?QSizeF(1200,1200/ratio):QSizeF(1200*ratio,1200);
+        p.pixels=ratio>1?QSize(edge,std::max(1,qRound(edge/ratio))):QSize(std::max(1,qRound(edge*ratio)),edge);
+        p.map=QRectF(QPointF{},p.units);p.primarySize=p.pixels;
+    }else{
+        p.units=sheetSize(o);p.pixels=(p.units*p.factor).toSize();
+        if(o.legend||cache){
+            if(cache&&cache->haveLegend)p.rows=cache->rows;
+            else{
+                p.rows=layoutRows(scene);
+                if(cache){cache->haveLegend=true;cache->rows=p.rows;}
+            }
+            if(o.legend)p.entries=arrangeLegend(p.rows,o);
+        }
+        auto layout=o;layout.entryCount=int(p.entries.size());
+        for(const auto& part:layoutParts(layout))if(part.enabled)p.rects.insert(part.key,part.bounds);
+        p.map=p.rects.value("map");p.primarySize=(p.map.size()*p.factor).toSize();
+    }
+    if(qint64(p.pixels.width())*p.pixels.height()>73000000||
+       qint64(p.primarySize.width())*p.primarySize.height()>65000000)
+        problem("页面过大，请降低分辨率或改用较小纸张。");
+    auto t=colors(o);p.accent=t.accent;p.ink=t.ink;p.paper=t.paper;p.legendColor=t.legend;
+    if(!direct)p.drawn=drawFrame(p.main,o,p.primarySize,p.factor,cache,false);
+    else p.drawn.view=fitBounds(p.main.view,p.primarySize);
+    if(!o.plain)prepareInset(p,scene,o,cache);
     p.crs=scene.crs.isEmpty()?"未定义坐标系":crsId(scene.crs);
     return p;
 }
-void drawLegend(QPainter& pen,const Page& page,const Layout& opt,const QColor& accent) {
-    auto area=page.legend;
-    pen.fillRect(area,QColor("#f4f7f6"));
-    pen.save();pen.translate(area.topLeft());
-    auto font=pen.font();
-    font.setPixelSize(16);font.setBold(true);pen.setFont(font);pen.setPen(accent);
-    pen.drawText(17,28,"图例");
-    int columns=opt.portrait?3:1;
-    int available=area.height();
-    if(!opt.annotation.trimmed().isEmpty()) {
-        font.setPixelSize(13);font.setBold(false);pen.setFont(font);
-        QRect note=opt.portrait?QRect(area.width()*2/3+10,14,area.width()/3-22,area.height()-20):
-                               QRect(15,area.height()-178,area.width()-30,168);
-        if(opt.portrait)columns=2;
-        else available=note.top()-10;
-        pen.setPen(QPen(QColor("#c8dbd6"),1));pen.drawLine(note.topLeft(),note.topRight());
-        font.setPixelSize(14);font.setBold(true);pen.setFont(font);pen.setPen(accent);
-        pen.drawText(note.adjusted(1,11,0,-2),Qt::AlignLeft|Qt::AlignTop,"地图说明");
-        font.setPixelSize(13);font.setBold(false);pen.setFont(font);pen.setPen(QColor("#435b60"));
-        pen.drawText(note.adjusted(1,39,0,-2),Qt::AlignTop|Qt::AlignLeft|Qt::TextWrapAnywhere,opt.annotation.trimmed());
+void drawLegend(QPainter& p,Page& page,const Layout& o){
+    if(!page.shown("legend"))return;
+    const auto rect=page.rects.value("legend");
+    p.save();p.translate(rect.topLeft());
+    rounded(p,{0,0,rect.width(),rect.height()},tint(page.legendColor,o.legendOpacity),o.preset=="edge"?5:0);
+    const auto n=int(page.entries.size());
+    if(n==0){page.warning("图例为空，可取消显示图例或勾选条目。");p.restore();return;}
+    const bool heading=!o.legendTitle.trimmed().isEmpty();
+    const double margin=std::min(14.,rect.width()*.065);
+    double top=heading?std::max(38.,o.legendSize+24.):margin;
+    if(heading){
+        p.setPen(page.accent);p.setFont(fontAt(o.legendSize+3.,true));
+        auto title=p.fontMetrics().elidedText(o.legendTitle,Qt::ElideRight,int(rect.width()-margin*2));
+        if(title!=o.legendTitle)page.warning("图例标题过长，已省略末尾。");
+        p.drawText(QRectF(margin,3,rect.width()-margin*2,top-6),Qt::AlignVCenter|Qt::AlignLeft,title);
+        p.setPen(QPen(tint(page.accent,.36),.8));p.drawLine(QPointF(margin,top-2),QPointF(rect.width()-margin,top-2));
+        top+=5;
     }
-    int capacity=(available-47)/22;
-    int rows=std::max(1,qMin(capacity,int(page.entries.size()+columns-1)/columns));
-    int spacing=std::min(31,(available-48)/rows);
-    int colWidth=(area.width()-20)/(opt.portrait?3:1);
-    int max=columns*capacity;
-    for(int i=0;i<page.entries.size()&&i<max;++i) {
-        const auto& entry=page.entries.at(i);
-        double x=16+(i/rows)*colWidth,y=49+(i%rows)*spacing;
-        if(i==max-1&&page.entries.size()>max) {
-            pen.setPen(QColor("#5b6b70"));
-            pen.drawText(QPointF(x,y+4),QString("另有 %1 项").arg(page.entries.size()-max+1));break;
+    const double maxH=std::max(1.,rect.height()-top-7);
+    const int maxColumns=std::clamp(int((rect.width()-2*margin)/95.),1,6);
+    int columns=o.columns?std::clamp(o.columns,1,maxColumns):
+        std::clamp(int((rect.width()-margin)/(o.counts?195.:166.)),1,maxColumns);
+    columns=std::min(columns,n);
+    if(o.columns>maxColumns)page.warning("图例框宽度不足，已减少列数。");
+    auto fontSize=o.legendSize;
+    const int required=(n+columns-1)/columns;
+    // Fit the full list down to a readable minimum. Tell the user before
+    // export if the requested size cannot display the complete legend.
+    if(!o.columns&&maxH<required*fontSize*o.legendGap)
+        fontSize=std::max(9.,std::min(fontSize,std::floor(maxH/required/o.legendGap)));
+    if(fontSize+1<o.legendSize)page.warning("已缩小图例字号。可拉高图例、增加列数或减少条目。");
+    const double step=fontSize*o.legendGap;
+    const int capacity=std::max(1,int(maxH/step));
+    const int rows=std::min(capacity,required);
+    const double spacing=std::min(step*1.16,maxH/rows);
+    const double width=(rect.width()-margin*2+9)/columns;
+    const int total=rows*columns;
+    const bool over=n>total;
+    if(over)page.warning(QString("图例放不下 %1 项。请拉高图例、增加列数或隐藏不需要的条目。").arg(n-total+1));
+    QHash<QUuid,const Layer*> lookup;
+    for(const auto& layer:std::as_const(page.main.layers))lookup[layer.id]=&layer;
+    for(int i=0;i<std::min(n,total);++i){
+        const auto& row=page.entries.at(i);const auto& e=row.entry;
+        const double x=margin+(i/rows)*width,y=top+(i%rows+.5)*spacing;
+        const double sample=fontSize*1.85,h=fontSize*1.06;
+        double dx=e.kind<0?0:sample+7;
+        auto* layer=lookup.value(row.layer);
+        if(i==total-1&&over){
+            p.setFont(fontAt(fontSize));p.setPen(page.ink);
+            p.drawText(QRectF(x,y-spacing/2,width-8,spacing),Qt::AlignVCenter|Qt::AlignLeft,
+                       QString("… 另有 %1 项").arg(n-total+1));break;
         }
-        font.setPixelSize(13);font.setBold(entry.kind==-1);pen.setFont(font);
-        pen.setPen(Qt::NoPen);pen.setBrush(entry.color);
-        if(entry.kind==1)pen.drawEllipse(QPointF(x+10,y),5,5);
-        else if(entry.kind==2) {
-            pen.setPen(QPen(entry.color,3,Qt::SolidLine,Qt::RoundCap));pen.drawLine(QPointF(x,y+3),QPointF(x+20,y-3));
-        } else if(entry.kind==3) {
-            if(entry.ramp.size()==3) {
-                for(int k=0;k<3;++k)pen.fillRect(QRectF(x+k*7,y-5,7,11),entry.ramp.at(k));
-            }else if(entry.ramp.size()>=2){
-                QLinearGradient ramp(x,y,x+33,y);
-                for(int k=0;k<entry.ramp.size();++k)ramp.setColorAt(k/double(entry.ramp.size()-1),entry.ramp[k]);
-                pen.fillRect(QRectF(x,y-5,33,11),ramp);
+        p.setFont(fontAt(fontSize,e.kind==-1));
+        if(e.kind==3&&e.ramp.size()>1){
+            if(e.ramp.size()==3){
+                for(int k=0;k<3;++k)p.fillRect(QRectF(x+k*sample/3,y-h*.38,sample/3,h*.76),e.ramp.at(k));
+            }else{
+                QLinearGradient gradient(x,y,x+sample*1.5,y);
+                for(int k=0;k<e.ramp.size();++k)gradient.setColorAt(k/double(e.ramp.size()-1),e.ramp[k]);
+                p.fillRect(QRectF(x,y-h*.38,sample*1.5,h*.76),gradient);dx=sample*1.5+6;
             }
-        }else if(entry.kind==0) {
-            pen.setPen(QPen(entry.color.darker(110),1.));pen.drawRoundedRect(QRectF(x,y-5,21,11),1.5,1.5);
+        }else if(e.kind>=0&&layer){
+            auto s=layer->symbol;
+            if(layer->raster){s.outline=0;s.fill=1.;}
+            // Give white roads and pale patches an edge on a light legend.
+            if(std::abs(e.color.lightness()-page.legendColor.lightness())<30){
+                if(e.kind==2&&s.casing<.3){s.casing=.65;s.stroke=tint(page.ink,.58);}
+                else if(e.kind==0&&s.outline<.4){s.outline=.65;s.stroke=tint(page.ink,.37);}
+                else if(e.kind==1){s.outline=.9;s.stroke=tint(page.ink,.7);}
+            }
+            p.save();p.setOpacity(layer->opacity);
+            paintKey(p,QRectF(x,y-h/2,sample,h),e.kind,s,e.color);p.restore();
         }
-        pen.setPen(QColor("#2c4147"));
-        int margin=entry.kind<0?0:entry.kind==3&&entry.ramp.size()>3?39:31;
-        pen.drawText(QRectF(x+margin,y-10,colWidth-8-margin,20),Qt::AlignLeft|Qt::AlignVCenter,
-                     pen.fontMetrics().elidedText(entry.text,Qt::ElideRight,colWidth-12-margin));
+        QString name=e.text;
+        if(e.count>=0&&o.counts)name+="  ("+QLocale(QLocale::Chinese).toString(e.count)+")";
+        p.setPen(e.kind==-1?page.accent:page.ink);
+        double span=std::max(10.,width-dx-9);
+        auto label=p.fontMetrics().elidedText(name,Qt::ElideRight,int(span));
+        if(label!=name)page.warning("部分图例文字过长，可改名或加宽图例框。");
+        p.drawText(QRectF(x+dx,y-spacing/2.,span,spacing),Qt::AlignLeft|Qt::AlignVCenter,label);
     }
-    pen.restore();
+    p.restore();
 }
-void paintPage(QPainter& pen,const Page& page,const Layout& opt,QSize pixels) {
-    if(opt.plain) {pen.drawImage(QRect(QPoint(),pixels),page.drawn.image);return;}
-    const auto& m=page.map;
-    auto w=page.units.width(),h=page.units.height();
-    auto accent=opt.theme==1?QColor("#284e80"):opt.theme==2?QColor("#87382c"):QColor("#0a7165");
-    auto ink=QColor("#213e46");
+
+double niceInterval(double value,bool below){
+    if(value<=0||!std::isfinite(value))return 1;
+    auto ten=std::pow(10.,std::floor(std::log10(value)));double n=value/ten;
+    return ten*(below?(n>=5?5:n>=2?2:1):(n<=1?1:n<=2?2:n<=5?5:10));
+}
+void grid(QPainter& p,const Page& page,const Layout& o){
+    const auto m=page.map,view=page.drawn.view;
+    if(!o.coordinates||!view.isValid())return;
+    const bool geographic=!page.main.crs.isEmpty()&&parseCrs(page.main.crs).IsGeographic();
+    auto dx=niceInterval(view.width()/std::max(2.,m.width()/122.),false);
+    auto dy=niceInterval(view.height()/std::max(2.,m.height()/95.),false);
+    const auto interval=std::max(dx,dy);
+    auto values=[&](double first,double last){
+        QVector<double> out;
+        if(!std::isfinite(interval)||interval<=0)return out;
+        const double from=std::ceil(first/interval);
+        for(int i=0;i<80;++i){
+            auto x=(from+i)*interval;
+            if(x>last)break;
+            if(x>first)out<<x;
+        }
+        return out;
+    };
+    auto xs=values(view.left(),view.right()),ys=values(view.top(),view.bottom());
+    auto tx=toScreen(view,QSize(100000,100000));
+    auto xUnit=[&](double x){return m.left()+m.width()*tx.map(QPointF(x,0)).x()/100000.;};
+    auto yUnit=[&](double y){return m.top()+m.height()*tx.map(QPointF(0,y)).y()/100000.;};
+    auto format=[&](double v){
+        int digits=std::clamp(int(std::ceil(-std::log10(interval)))+1,0,8);
+        return QString::number(v,'f',digits)+(geographic?QString("°"):QString{});
+    };
+    p.save();p.setFont(fontAt(10));
+    auto dark=tint(page.ink,.84);auto thin=QPen(tint(page.ink,.23),.65);
+    for(auto v:xs){
+        double x=xUnit(v);auto label=format(v);double w=p.fontMetrics().horizontalAdvance(label)+6;
+        if(o.grid==3){p.setPen(thin);p.drawLine(QPointF(x,m.top()),QPointF(x,m.bottom()));}
+        p.setPen(QPen(dark,.85));p.drawLine(QPointF(x,m.top()),QPointF(x,m.top()+6));
+        p.drawLine(QPointF(x,m.bottom()),QPointF(x,m.bottom()-6));
+        const double pos=std::clamp(x-w/2,m.left(),std::max(m.left(),m.right()-w));
+        double top=m.top()>=16?m.top()-16:m.top()+5;
+        if(m.top()<16)p.fillRect(QRectF(pos,top,w,15),tint(page.paper,.87));
+        p.setPen(dark);p.drawText(QRectF(pos,top,w,15),Qt::AlignCenter,label);
+    }
+    for(auto v:ys){
+        const auto y=yUnit(v);
+        if(o.grid==3){p.setPen(thin);p.drawLine(QPointF(m.left(),y),QPointF(m.right(),y));}
+        if(o.grid==2){
+            p.setPen(QPen(tint(page.ink,.57),.87));
+            for(auto q:xs){
+                auto x=xUnit(q);if(x-m.left()<5||m.right()-x<5||y-m.top()<5||m.bottom()-y<5)continue;
+                p.drawLine(QPointF(x-4,y),QPointF(x+4,y));p.drawLine(QPointF(x,y-4),QPointF(x,y+4));
+            }
+        }
+        p.setPen(QPen(dark,.85));p.drawLine(QPointF(m.left(),y),QPointF(m.left()+6,y));
+        p.drawLine(QPointF(m.right(),y),QPointF(m.right()-6,y));
+        auto label=format(v);double w=p.fontMetrics().horizontalAdvance(label)+6;
+        double center=std::clamp(y,m.top()+w/2,std::max(m.top()+w/2,m.bottom()-w/2));
+        p.save();p.translate(m.left()>=16?m.left()-9:m.left()+11,center);p.rotate(-90);
+        if(m.left()<16)p.fillRect(QRectF(-w/2,-8,w,16),tint(page.paper,.87));
+        p.setPen(dark);p.drawText(QRectF(-w/2,-8,w,16),Qt::AlignCenter,label);p.restore();
+    }
+    p.restore();
+}
+
+void north(QPainter& p,Page& page,const Layout& o){
+    if(!page.shown("north"))return;
+    if(!page.drawn.trueNorth){page.warning("无法在当前中心点确定真北方向，已省略指北针。");return;}
+    const auto a=page.rects.value("north");const auto angle=*page.drawn.trueNorth;
+    p.save();p.translate(a.center());const auto k=std::min(a.width(),a.height())/70.;p.scale(k,k);
+    p.setBrush(tint(page.paper,.90));p.setPen(Qt::NoPen);p.drawEllipse(QPointF{},34,34);
+    p.rotate(angle);p.setPen(page.ink);p.setFont(fontAt(13,true));
+    p.save();p.translate(0,-23);p.rotate(-angle);p.drawText(QRectF(-12,-9,24,18),Qt::AlignCenter,"N");p.restore();
+    if(o.northStyle==1){
+        p.setPen(Qt::NoPen);p.setBrush(page.accent);p.drawPolygon(QPolygonF{{0,-14},{7,3},{-7,3}});
+        p.setBrush(page.ink);p.drawPolygon(QPolygonF{{0,23},{7,3},{-7,3}});
+    }else if(o.northStyle==2){
+        p.setPen(QPen(page.ink,1.7));p.drawLine(QPointF(0,-12),QPointF(0,23));
+        p.drawLine(QPointF(-12,4),QPointF(12,4));
+        p.setBrush(page.ink);p.drawPolygon(QPolygonF{{0,-13},{3,-3},{-3,-3}});
+    }else{
+        p.setBrush(page.ink);p.drawPolygon(QPolygonF{{0,-14},{12,20},{0,12},{-12,20}});
+        p.setPen(Qt::NoPen);p.setBrush(page.paper);p.drawPolygon(QPolygonF{{0,-8},{9,16},{0,10}});
+    }
+    p.restore();
+}
+void scaleBar(QPainter& p,Page& page,const Layout& o){
+    auto m=page.map;
+    double step=page.drawn.metersPerPixel*page.primarySize.width()/m.width();
+    if(!std::isfinite(step)||step<=0){
+        if(o.scale)page.warning("未获得中心点比例，已省略比例尺。");
+        return;
+    }
+    page.denominator=step*page.units.width()/sheetMM(o).width()*1000.;
+    if(!page.shown("scale"))return;
+    auto a=page.rects.value("scale");
+    const double factor=std::clamp(a.height()/(o.ratio?61.:45.),.52,2.6);
+    const auto w=a.width()/factor;
+    const double room=std::max(28.,w-28.);
+    double distance=niceInterval(step*room*factor,true);
+    double length=distance/step/factor;
+    p.save();p.translate(a.left(),a.center().y()-factor*(o.ratio?30.:22.));p.scale(factor,factor);
+    rounded(p,{0,0,w,o.ratio?60.:44.},tint(page.paper,.91));
+    p.setFont(fontAt(12,true));p.setPen(page.ink);
+    auto label=readableDistance(distance);
+    p.drawText(QRectF(12,3,w-24,19),Qt::AlignLeft|Qt::AlignVCenter,label);
+    if(o.ratio){
+        auto ratio=QString("约 1 ∶ %1").arg(QLocale(QLocale::Chinese).toString(qRound64(page.denominator)));
+        p.setFont(fontAt(11));
+        if(p.fontMetrics().horizontalAdvance(ratio)>w-18)page.warning("比例尺框较窄，请检查数字比例。");
+        p.drawText(QRectF(11,38,w-16,18),Qt::AlignLeft|Qt::AlignVCenter,ratio);
+    }
+    p.setPen(QPen(page.ink,1.2));
+    if(o.scaleStyle==1){
+        p.drawPolyline(QPolygonF{{12,24},{12,32},{12+length,32},{12+length,24}});
+        p.drawLine(QPointF(12+length/2,27),QPointF(12+length/2,32));
+    }else{
+        for(int i=0;i<4;++i){
+            p.setBrush(i%2?page.paper:o.scaleStyle==2?page.accent:page.ink);
+            p.drawRect(QRectF(12+i*length/4.,25,length/4.,6));
+        }
+    }
+    p.restore();
+}
+void drawText(QPainter& p,Page& page,const Layout& o,const QString& key,const QString& label){
+    if(!page.shown(key)||label.trimmed().isEmpty())return;
+    auto f=textFormat(o,key);auto bounds=page.rects.value(key);
+    bool small=key=="byline"||key=="crs"||key=="subtitle";
+    const auto ink=f.color.isValid()?f.color:small?tint(page.ink,.82):page.ink;
+    const auto box=f.background||(o.preset=="edge"&&!key.startsWith("text-"));
+    p.save();
+    if(box){
+        rounded(p,bounds,tint(key=="note"?page.legendColor:page.paper,.94));
+        bounds.adjust(10,2,-10,-2);
+    }
+    if(key=="title"&&o.preset!="report"&&f.alignment==0){
+        p.fillRect(QRectF(bounds.x(),bounds.y()+5,5,bounds.height()-10),page.accent);
+        bounds.setLeft(bounds.x()+17);
+    }
+    if(key=="subtitle"&&o.preset!="report"&&f.alignment==0)bounds.setLeft(bounds.x()+17);
+    const bool wrap=key=="note"||key.startsWith("text-");
+    auto align=f.alignment==1?Qt::AlignHCenter:f.alignment==2?Qt::AlignRight:Qt::AlignLeft;
+    int flags=align|Qt::AlignVCenter;
+    if(wrap)flags|=Qt::TextWordWrap;
+    else flags|=Qt::TextSingleLine;
+    auto content=label.trimmed();
+    p.setFont(fontAt(f.size,f.bold,f.family));p.setPen(ink);
+    if(!wrap){
+        content=p.fontMetrics().elidedText(content,Qt::ElideRight,int(bounds.width()));
+        if(content!=label.trimmed())page.warning("有文字超出框宽，已省略末尾。请放大文本框或减小字号。");
+    }
+    if(key=="note"&&bounds.height()>=70){
+        p.setFont(fontAt(13,true));p.setPen(page.accent);
+        p.drawText(bounds.adjusted(3,9,0,0),Qt::AlignLeft|Qt::AlignTop,"地图说明");
+        bounds.adjust(3,32,-3,-8);p.setFont(fontAt(f.size,f.bold,f.family));p.setPen(ink);
+        flags=align|Qt::AlignTop|Qt::TextWordWrap;
+    }
+    auto need=p.boundingRect(bounds,flags,content);
+    if(wrap&&need.width()>bounds.width()+1){
+        flags=(flags&~int(Qt::TextWordWrap))|Qt::TextWrapAnywhere;
+        need=p.boundingRect(bounds,flags,content);
+    }
+    if(need.height()>bounds.height()+.5)page.warning("有文字超出框高，请调整文本框或字号。");
+    p.setClipRect(bounds,Qt::IntersectClip);
+    p.drawText(bounds,flags,content);p.restore();
+}
+void drawFrameInto(QPainter& pen,Page& page,const Layout& o,bool secondary){
+    const auto area=secondary?page.inset:page.map;
+    auto& f=secondary?page.detail:page.drawn;
+    if(!page.direct){pen.drawImage(area,f.image);return;}
+    const auto size=secondary?page.secondarySize:page.primarySize;
+    const auto& scene=secondary?page.second:page.main;
+    pen.save();pen.translate(area.topLeft());pen.scale(area.width()/size.width(),area.height()/size.height());
+    f=paintMap(pen,scene,{size,page.factor,scene.background,o.selected,o.labels});
+    pen.restore();
+    if(!f.errors.isEmpty())problem("矢量地图渲染未完成。\n"+f.errors.join("\n"));
+}
+void inset(QPainter& p,Page& page,const Layout& o){
+    if(!page.shown("inset"))return;
+    auto area=page.rects.value("inset");
+    if(o.locator&&(o.insetMap.isNull()||o.insetMap==page.main.mapId)){
+        const auto& view=page.drawn.view;const auto& inset=page.detail.view;
+        auto m=page.map;
+        QRectF where(m.x()+(inset.left()-view.left())/view.width()*m.width(),
+                     m.y()+(view.bottom()-inset.bottom())/view.height()*m.height(),
+                     inset.width()/view.width()*m.width(),inset.height()/view.height()*m.height());
+        where=where.intersected(m);
+        if(where.isValid()){
+            p.save();p.setBrush(Qt::NoBrush);p.setPen(QPen(page.paper,3.7));p.drawRect(where);
+            p.setPen(QPen(page.accent,1.75));p.drawRect(where);
+            if(!where.intersects(area)){
+                auto closest=[](QRectF r,QPointF c){
+                    return QPointF(std::clamp(c.x(),r.left(),r.right()),std::clamp(c.y(),r.top(),r.bottom()));
+                };
+                p.setPen(QPen(page.accent,1.15,Qt::DashLine));
+                p.drawLine(closest(where,area.center()),closest(area,where.center()));
+            }else page.warning("副图盖住了局部范围框。可移动副图或更换放大位置。");
+            p.restore();
+        }
+    }
+    p.save();p.fillRect(area,page.paper);drawFrameInto(p,page,o,true);
+    p.setPen(QPen(page.accent,1.35));p.setBrush(Qt::NoBrush);p.drawRect(area);
+    if(o.preset=="compare")p.fillRect(area.adjusted(1,area.height()-25,-1,-1),tint(page.paper,.90));
+    p.setFont(fontAt(12,true));p.setPen(page.ink);
+    auto name=p.fontMetrics().elidedText(page.insetTitle,Qt::ElideRight,int(area.width()-12));
+    p.drawText(QRectF(area.left()+6,area.bottom()-25,area.width()-12,24),Qt::AlignCenter,name);
+    p.restore();
+}
+void paintPage(QPainter& pen,Page& page,const Layout& o,QSize pixels){
+    if(o.plain){pen.drawImage(QRect(QPoint(),pixels),page.drawn.image);return;}
     pen.save();
-    pen.scale(pixels.width()/double(w),pixels.height()/double(h));
+    pen.scale(pixels.width()/page.units.width(),pixels.height()/page.units.height());
     pen.setRenderHint(QPainter::Antialiasing,true);pen.setRenderHint(QPainter::SmoothPixmapTransform);
-    pen.fillRect(QRect(QPoint(),page.units),Qt::white);
-    pen.fillRect(43,32,6,44,accent);
-    QFont font("Microsoft YaHei UI");font.setPixelSize(30);font.setBold(true);pen.setFont(font);pen.setPen(ink);
-    auto title=opt.title.trimmed();
-    if(title.isEmpty())title="专题地图";
-    pen.drawText(QRect(65,27,w-111,53),Qt::AlignLeft|Qt::AlignVCenter,pen.fontMetrics().elidedText(title,Qt::ElideRight,w-112));
-    pen.drawImage(m,page.drawn.image);
-    pen.setBrush(Qt::NoBrush);pen.setPen(QPen(QColor("#c9d6d6"),1));pen.drawRect(m);
-    if(opt.legend)drawLegend(pen,page,opt,accent);
-    if(opt.coordinates) {
-        auto view=page.drawn.view;
-        font.setPixelSize(11);font.setBold(false);pen.setFont(font);pen.setPen(QColor("#63747a"));
-        for(int k=0;k<=4;++k) {
-            auto x=m.left()+k*m.width()/4.;
-            auto label=QString::number(view.left()+k*view.width()/4.,'f',view.width()<200?4:0);
-            pen.drawText(QRectF(k==0?x:x-42,84,84,16),(k==0?Qt::AlignLeft:Qt::AlignHCenter)|Qt::AlignVCenter,label);
-            pen.drawLine(QPointF(x,102),QPointF(x,107));
-            auto y=m.top()+k*m.height()/4.;
-            auto value=QString::number(view.bottom()-k*view.height()/4.,'f',view.height()<200?4:0);
-            pen.drawLine(QPointF(43,y),QPointF(48,y));
-            pen.save();pen.translate(37,y);pen.rotate(-90);pen.drawText(QRectF(k==0?-90:k==4?0:-45,-16,90,16),
-                (k==0?Qt::AlignRight:k==4?Qt::AlignLeft:Qt::AlignHCenter)|Qt::AlignVCenter,value);pen.restore();
-        }
+    pen.setRenderHint(QPainter::TextAntialiasing,true);
+    pen.fillRect(QRectF(QPointF{},page.units),page.paper);
+    drawFrameInto(pen,page,o,false);
+    if(o.neatline){
+        pen.setPen(QPen(tint(page.ink,.56),.95));pen.setBrush(Qt::NoBrush);pen.drawRect(page.map);
     }
-    if(opt.north && page.drawn.trueNorth) {
-        pen.save();pen.translate(m.right()-43,m.top()+44);
-        pen.setPen(Qt::NoPen);pen.setBrush(QColor(255,255,255,224));pen.drawEllipse(QPointF(0,0),34,34);
-        const auto angle=*page.drawn.trueNorth;
-        pen.rotate(angle);
-        font.setPixelSize(14);font.setBold(true);pen.setFont(font);pen.setPen(ink);
-        pen.save();pen.translate(0,-22);pen.rotate(-angle);
-        pen.drawText(QRect(-15,-10,30,20),Qt::AlignCenter,"N");
-        pen.restore();
-        pen.setBrush(ink);pen.drawPolygon(QPolygonF{{0,-12},{12,21},{0,13},{-12,21}});
-        pen.setPen(Qt::NoPen);pen.setBrush(Qt::white);pen.drawPolygon(QPolygonF{{0,-7},{9,17},{0,12}});
-        pen.restore();
-    }
-    if(opt.scale && page.drawn.metersPerPixel>0) {
-        auto step=page.drawn.metersPerPixel*page.drawn.image.width()/m.width();
-        auto power=std::pow(10.,std::floor(std::log10(step*165)));
-        auto ratio=step*165/power;
-        auto units=power*(ratio<2?1:ratio<5?2:5);
-        double length=units/step;
-        pen.save();pen.translate(m.left()+29,m.bottom()-29);
-        font.setPixelSize(12);font.setWeight(QFont::DemiBold);pen.setFont(font);
-        pen.setPen(Qt::NoPen);pen.setBrush(QColor(255,255,255,228));pen.drawRoundedRect(QRectF(-12,-24,qMax(82.,length)+25,43),4,4);
-        pen.setPen(ink);pen.drawText(QRectF(0,-22,qMax(82.,length)+5,18),Qt::AlignLeft,readableDistance(units));
-        for(int i=0;i<4;++i) {
-            pen.setBrush(i%2?Qt::white:ink);pen.drawRect(QRectF(i*length/4.,1,length/4.,6));
-        }
-        pen.restore();
-    }
-    font.setBold(false);font.setPixelSize(13);pen.setFont(font);pen.setPen(QColor("#53686c"));
-    pen.drawText(QRect(43,h-50,w-364,22),Qt::AlignLeft|Qt::AlignVCenter,
-                 pen.fontMetrics().elidedText(opt.byline,Qt::ElideRight,w-370));
-    pen.drawText(QRect(w-339,h-50,296,22),Qt::AlignRight|Qt::AlignVCenter,pen.fontMetrics().elidedText(page.crs,Qt::ElideLeft,294));
+    grid(pen,page,o);inset(pen,page,o);
+    drawLegend(pen,page,o);
+    drawText(pen,page,o,"note",o.annotation);
+    scaleBar(pen,page,o);north(pen,page,o);
+    drawText(pen,page,o,"title",o.title);
+    drawText(pen,page,o,"subtitle",o.subtitle);
+    drawText(pen,page,o,"byline",o.byline);
+    drawText(pen,page,o,"crs",page.crs);
+    for(const auto& note:o.notes)drawText(pen,page,o,note.key,note.text);
     pen.restore();
 }
-QImage compose(const Page& page,const Layout& opt) {
-    if(opt.plain)return page.drawn.image.convertToFormat(QImage::Format_RGB888);
-    QImage result(page.pixels,QImage::Format_RGB32);
-    if(result.isNull())problem("输出地图过大，请降低分辨率。");
-    QPainter pen(&result);paintPage(pen,page,opt,page.pixels);pen.end();
+QImage compose(Page& page,const Layout& o){
+    QImage result;
+    if(o.plain)result=page.drawn.image.convertToFormat(QImage::Format_RGB888);
+    else{
+        result=QImage(page.pixels,QImage::Format_RGB32);
+        if(result.isNull())problem("输出地图过大，请降低分辨率。");
+        QPainter pen(&result);paintPage(pen,page,o,page.pixels);pen.end();
+    }
+    if(o.grayscale)result=result.convertToFormat(QImage::Format_Grayscale8).convertToFormat(QImage::Format_RGB888);
+    if(result.isNull())problem("绘制地图失败，请检查内存或减小分辨率。");
     return result;
 }
 void world(const QString& path,const Page& page,const QString& crs) {
@@ -225,41 +512,66 @@ void geotiff(const QString& path,const Page& page,const QString& crs) {
         problem("地图影像写入失败。",true);
 }
 }
-QImage layoutPreview(const Project& scene,const Layout& opt,int edge) {
-    return compose(prepare(scene,opt,edge),opt);
+LayoutResult layoutSample(const Project& scene,const Layout& o,int edge,LayoutCache* cache){
+    auto page=prepare(scene,o,edge,cache);
+    LayoutResult result;
+    result.image=compose(page,o);result.warnings=page.warnings;
+    result.rows=page.rows;result.mapView=page.drawn.view;result.denominator=page.denominator;
+    return result;
+}
+QImage layoutPreview(const Project& scene,const Layout& o,int edge){
+    return layoutSample(scene,o,edge).image;
 }
 QStringList writeLayout(const Project& scene,const Layout& opt,const QString& target) {
     QString suffix=QFileInfo(target).suffix().toLower();
-    if(suffix!="png" && !(suffix=="pdf"&&!opt.plain) && !(opt.plain&&(suffix=="tif"||suffix=="tiff")))
-        problem("请检查保存格式。排版地图可以保存为 PDF 或 PNG，纯地图可以保存为 GeoTIFF 或 PNG。");
-    if(opt.dpi<72 || opt.dpi>600)problem("输出分辨率需在 72 与 600 dpi 之间。");
-    if(opt.plain && scene.crs.isEmpty())problem("请先定义地图坐标系，再导出带地理定位的地图。");
+    if(suffix!="png"&&!((suffix=="pdf"||suffix=="svg")&&!opt.plain)&&!(opt.plain&&(suffix=="tif"||suffix=="tiff")))
+        problem("排版地图可保存为 PDF、SVG 或 PNG，纯地图可保存为 GeoTIFF 或 PNG。");
+    if(opt.dpi<72||opt.dpi>600)problem("输出分辨率需在 72 与 600 dpi 之间。");
+    if(opt.plain&&scene.crs.isEmpty())problem("请先定义地图坐标系，再导出带地理定位的地图。");
     NewDataset output(target);
-    auto page=prepare(scene,opt,qRound(opt.dpi*297./25.4));
+    auto px=outputPixels(opt);
+    auto page=prepare(scene,opt,std::max(px.width(),px.height()),nullptr,suffix=="pdf");
     progress(.8,"写入地图文件");
-    if(suffix=="pdf") {
+    if(suffix=="pdf"||suffix=="svg"){
         QFile device(output.path());
-        if(!device.open(QIODevice::WriteOnly))problem("创建 PDF 失败。");
-        {
-            QPdfWriter pdf(&device);pdf.setTitle(opt.title);pdf.setCreator("MYGIS 2.0");
+        if(!device.open(QIODevice::WriteOnly))problem("创建排版文件失败。");
+        if(suffix=="pdf"){
+            QPdfWriter pdf(&device);pdf.setTitle(opt.title);pdf.setCreator("MYGIS 2.1");
             pdf.setResolution(opt.dpi);
-            pdf.setPageSize(QPageSize(QPageSize::A4));
-            pdf.setPageOrientation(opt.portrait?QPageLayout::Portrait:QPageLayout::Landscape);
-            pdf.setPageMargins(QMarginsF{},QPageLayout::Millimeter);
+            if(opt.grayscale)pdf.setColorModel(QPdfWriter::ColorModel::Grayscale);
+            auto mm=sheetMM(opt);
+            if(mm.width()>mm.height())mm.transpose();
+            QPageSize paper(mm,QPageSize::Millimeter,"MYGIS",QPageSize::ExactMatch);
+            if(!pdf.setPageSize(paper)||!pdf.setPageOrientation(opt.portrait?QPageLayout::Portrait:QPageLayout::Landscape)
+                ||!pdf.setPageMargins(QMarginsF{},QPageLayout::Millimeter))problem("无法设置 PDF 纸张尺寸。");
             QPainter pen(&pdf);
             if(!pen.isActive())problem("PDF 画布初始化失败。");
             paintPage(pen,page,opt,{pdf.width(),pdf.height()});
             if(!pen.end())problem("PDF 渲染失败。");
+        }else{
+            // The map frame is embedded once. Page text and furniture stay
+            // editable in illustration tools, even without the source data.
+            QSvgGenerator svg;svg.setOutputDevice(&device);svg.setSize(page.pixels);
+            svg.setViewBox(QRect(QPoint(),page.pixels));svg.setResolution(opt.dpi);
+            svg.setTitle(opt.title);svg.setDescription("MYGIS · 排版元素与内嵌地图");
+            QPainter pen(&svg);
+            if(!pen.isActive())problem("SVG 画布初始化失败。");
+            if(opt.grayscale)pen.drawImage(QPoint{},compose(page,opt));
+            else paintPage(pen,page,opt,page.pixels);
+            if(!pen.end())problem("SVG 渲染失败。");
         }
-        if(!device.flush()||device.error()!=QFile::NoError)problem("PDF 保存失败。");
+        if(!device.flush()||device.error()!=QFile::NoError)problem("排版文件写入失败。");
         device.close();
-    }else if(suffix=="png") {
+    }else if(suffix=="png"){
         auto image=compose(page,opt);
         image.setDotsPerMeterX(qRound(opt.dpi/.0254));image.setDotsPerMeterY(qRound(opt.dpi/.0254));
         QImageWriter writer(output.path(),"png");
         if(!writer.write(image))problem("地图写入失败。"+writer.errorString());
         if(opt.plain)world(output.path(),page,scene.crs);
-    }else geotiff(output.path(),page,scene.crs);
+    }else{
+        if(opt.grayscale)page.drawn.image=compose(page,opt);
+        geotiff(output.path(),page,scene.crs);
+    }
     return output.commit();
 }
-}
+} // namespace mygis

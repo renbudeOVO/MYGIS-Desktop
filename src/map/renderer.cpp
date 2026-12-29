@@ -136,16 +136,19 @@ QString legendCaption(const Layer& l,int i) {
     return "("+fmt(s.breaks[i-1])+", "+fmt(s.breaks[i])+"]";
 }
 
-Frame render(const Project& project,const RenderOptions& opt,const DisplayCache& old) {
+static Frame drawScene(const Project& project,const RenderOptions& opt,const DisplayCache& old,QPainter* target) {
     if(opt.size.isEmpty() || qint64(opt.size.width())*opt.size.height()>65000000)
         problem("地图绘制尺寸无效。");
     Frame frame;
     frame.view=fitBounds(project.view,opt.size);
-    frame.image=QImage(opt.size,QImage::Format_ARGB32_Premultiplied);
-    if(frame.image.isNull()) problem("地图画布内存不足，请减小导出尺寸。");
-    frame.image.fill(opt.background);
+    QPainter local;
+    if(!target){
+        frame.image=QImage(opt.size,QImage::Format_ARGB32_Premultiplied);
+        if(frame.image.isNull())problem("地图画布内存不足，请减小导出尺寸。");
+        frame.image.fill(opt.background);local.begin(&frame.image);
+    }else target->fillRect(QRect(QPoint(),opt.size),opt.background);
     auto tx=toScreen(frame.view,opt.size);
-    QPainter painter(&frame.image);
+    QPainter& painter=target?*target:local;
     painter.setRenderHint(QPainter::Antialiasing,true);
     try { frame.metersPerPixel=metersPerUnit(project.crs,frame.view.center())/tx.m11(); }
     catch(const std::exception&) {frame.metersPerPixel=0;}
@@ -202,13 +205,23 @@ Frame render(const Project& project,const RenderOptions& opt,const DisplayCache&
                 drawFeature(painter,*g,tx,l.symbol,l.symbol.color,true,opt.scale);
         }
     }
-    if(opt.labels)frame.labelCount=drawLabels(painter,labels,opt.scale);
-    painter.end();
+    if(opt.labels)frame.labelCount=drawLabels(painter,labels,opt.scale,opt.size);
+    if(!target)painter.end();
     frame.trueNorth=northAngle(project.crs,frame.view.center());
     return frame;
 }
 
 
+Frame render(const Project& project,const RenderOptions& options,const DisplayCache& old){
+    return drawScene(project,options,old,nullptr);
+}
+Frame paintMap(QPainter& target,const Project& project,const RenderOptions& options){
+    target.save();target.setClipRect(QRect(QPoint(),options.size),Qt::IntersectClip);
+    try{
+        auto frame=drawScene(project,options,{},&target);
+        target.restore();return frame;
+    }catch(...){target.restore();throw;}
+}
 QVector<int> pick(const DisplayLayer& l,QPointF p,double radius) {
     const auto entries=l.index->query(box({p.x()-radius,p.y()-radius,radius*2,radius*2}));
     OGRPoint anchor(p.x(),p.y());

@@ -36,6 +36,7 @@ QTransform toScreen(const QRectF& view,const QSize& size);
 int symbolClass(const Symbol& symbol,const Feature& feature);
 QColor symbolColor(const Symbol& symbol,const Feature& feature);
 Frame render(const Project& project,const RenderOptions& options,const DisplayCache& old={});
+Frame paintMap(QPainter& target,const Project& project,const RenderOptions& options);
 QVector<int> pick(const DisplayLayer& layer,QPointF p,double radius);
 QVector<int> selectBox(const DisplayLayer& layer,const QRectF& area);
 QString readableDistance(double meters);

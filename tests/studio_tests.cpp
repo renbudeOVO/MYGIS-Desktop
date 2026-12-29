@@ -7,6 +7,9 @@
 #include "map/cartography.h"
 #include <QJsonDocument>
 #include "ui/map_preview.h"
+#include "ui/layout_canvas.h"
+#include <QListWidget>
+#include <QPlainTextEdit>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QSpinBox>
@@ -218,6 +221,83 @@ void paletteTest(QWidget* parent,const Project& input,const QString& file){
     });
     CHECK(!mapPaletteDialog(parent,again)&&problemSeen.isEmpty());
 }
+void waitLayout(QDialog* d){
+    auto* save=child<QPushButton>(d,"saveLayout");
+    CHECK(QTest::qWaitFor([&]{return save->isEnabled();},15000));
+    QTest::qWait(80);
+}
+void layoutTest(QWidget* host,Project scene,const QString& file){
+    inside([](QDialog* d){
+        CHECK(d->objectName()=="layoutEditor");
+        auto* tabs=child<QTabWidget>(d,"layoutTabs");
+        auto* canvas=child<LayoutCanvas>(d,"layoutCanvas");
+        waitLayout(d);
+        child<QLineEdit>(d,"layoutTitle")->setText("青屿湾  ·  出行与换乘");
+        child<QLineEdit>(d,"layoutSubtitle")->setText("沿江街区的公交网络与轨道接驳");
+        child<QLineEdit>(d,"layoutByline")->setText("青屿湾练习工程   /   虚构城市示例");
+        waitLayout(d);shot(d,"layout");
+        auto north=canvas->screenBox("north");CHECK(north.isValid());
+        auto from=north.center().toPoint(),to=from+QPoint(-85,43);
+        QTest::mousePress(canvas,Qt::LeftButton,{},from);
+        QTest::mouseMove(canvas,to,25);
+        QTest::mouseRelease(canvas,Qt::LeftButton,{},to);
+        waitLayout(d);
+        auto shifted=canvas->screenBox("north");
+        CHECK((shifted.center()-north.center()).manhattanLength()>65);
+        child<QToolButton>(d,"layoutUndo")->click();waitLayout(d);
+        CHECK((canvas->screenBox("north").center()-north.center()).manhattanLength()<2);
+        child<QToolButton>(d,"layoutRedo")->click();
+        auto corner=canvas->screenBox("north").bottomRight().toPoint(),after=corner+QPoint(12,12);
+        QTest::mousePress(canvas,Qt::LeftButton,{},corner);QTest::mouseMove(canvas,after,15);
+        QTest::mouseRelease(canvas,Qt::LeftButton,{},after);waitLayout(d);
+        CHECK(canvas->screenBox("north").width()>shifted.width()+5);
+        tabs->setCurrentIndex(2);
+        auto* list=child<QListWidget>(d,"legendEntries");CHECK(list->count()>20);
+        list->item(0)->setCheckState(Qt::Unchecked);list->item(1)->setText("公共汽车站");
+        list->setCurrentRow(1);named(d,"上移")->click();
+        child<QLineEdit>(d,"legendTitle")->setText("站点与线路");
+        waitLayout(d);shot(d,"legend");
+        child<QToolButton>(d,"layoutAddText")->click();
+        child<QPlainTextEdit>(d,"layoutContent")->setPlainText("沿线街区");
+        child<QDoubleSpinBox>(d,"layoutFontSize")->setValue(20);
+        waitLayout(d);shot(d,"add-text");
+        auto* pick=child<QComboBox>(d,"layoutElement");
+        choose(pick,"inset");child<QCheckBox>(d,"layoutEnabled")->click();
+        named(d,"在主图上选位置")->click();
+        auto rect=canvas->screenBox("map");
+        auto where=rect.topLeft()+QPointF(rect.width()*.4,rect.height()*.35);
+        QTest::mouseClick(canvas,Qt::LeftButton,{},where.toPoint());
+        waitLayout(d);shot(d,"inset");
+        auto* hand=child<QToolButton>(d,"layoutPanMap");
+        hand->click();
+        auto at=rect.center().toPoint();
+        QTest::mousePress(canvas,Qt::LeftButton,{},at);
+        QTest::mouseMove(canvas,at+QPoint(12,23),25);QTest::mouseRelease(canvas,Qt::LeftButton,{},at+QPoint(12,23));
+        waitLayout(d);hand->click();
+        auto* format=child<QComboBox>(d,"layoutFormat");choose(format,"pgw");waitLayout(d);CHECK(!tabs->isTabEnabled(1));
+        choose(format,"pdf");waitLayout(d);CHECK(tabs->isTabEnabled(1));
+        child<QPushButton>(d,"saveLayout")->click();
+    });
+    auto result=exportLayout(host,scene,scene.mapName);
+    CHECK(problemSeen.isEmpty()&&result.has_value());
+    auto options=readLayout(*result);
+    CHECK(options.title.contains("出行")&&options.positions.contains("north"));
+    CHECK(options.notes.size()==1&&options.notes.at(0).text=="沿线街区");
+    CHECK(options.inset&&std::abs(options.insetCenter.x()-.4)<.01&&std::abs(options.insetCenter.y()-.35)<.01);
+    CHECK(options.fixedView.isValid()&&options.legendHidden.size()==1&&options.aliases.values().contains("公共汽车站"));
+    scene.printLayout=*result;saveProject(scene,file);
+    auto again=readProject(file);
+    CHECK(again.printLayout==scene.printLayout);
+    inside([](QDialog* d){
+        waitLayout(d);CHECK(child<QLineEdit>(d,"legendTitle")->text()=="站点与线路");
+        CHECK(child<QListWidget>(d,"legendEntries")->item(0)->text()=="公共汽车站");
+        named(d,"双图")->click();waitLayout(d);shot(d,"dual-map");
+        d->resize(982,650);waitLayout(d);shot(d,"layout-compact");CHECK(d->width()<=982);
+        d->reject();
+    });
+    CHECK(!exportLayout(host,again,again.mapName)&&problemSeen.isEmpty());
+}
+
 void windowTest(const QString& file){
     MainWindow w;w.resize(1366,768);w.show();w.start({file},false);
     auto* tabs=child<QTabBar>(&w,"mapTabs");auto* list=child<LayersPane>(&w);
@@ -270,6 +350,7 @@ void run(QApplication& app){
     QWidget host;host.show();
     styleTest(&host,p);
     paletteTest(&host,p,tmp.filePath("调色.mygis"));
+    layoutTest(&host,p,tmp.filePath("编辑版面.mygis"));
     terrain(&host,p,true);
     auto second=tmp.filePath("地形视图.mygis");saveProject(p,second);
     auto again=readProject(second);CHECK(again.relief==p.relief);

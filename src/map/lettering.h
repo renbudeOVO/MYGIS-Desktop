@@ -18,5 +18,5 @@ bool letteringVisible(const Lettering& type,double denominator);
 QString labelText(const Symbol& style,const Feature& feature);
 void queueLabel(QVector<Label>& queue,const Feature& feature,const Symbol& style,const QTransform& tx,
                 const QFont& font,const QFontMetricsF& metrics,double opacity);
-int drawLabels(QPainter& painter,QVector<Label>& labels,double scale);
+int drawLabels(QPainter& painter,QVector<Label>& labels,double scale,QSize size);
 }

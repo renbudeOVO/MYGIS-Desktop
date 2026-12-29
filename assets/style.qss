@@ -145,3 +145,9 @@ QPushButton#themeColor {padding:5px 4px; font-size:12px;}
 QFrame#mapStrip QToolButton,QWidget#mapStrip QToolButton,
 QToolButton#layerGroups,QToolButton#mapPaletteButton {padding:2px 4px; min-height:16px;}
 QTabWidget#themeTabs::pane {border:0; background:#fff;}
+QTabWidget#layoutTabs::pane {border:0; background:white;}
+QPushButton#layoutTemplate { min-height:36px; padding:4px 6px; text-align:center;}
+QPushButton#layoutTemplate:checked {color:#046c5e; background:#e9f7f3; border-color:#078773; font-weight:600;}
+QListWidget#legendEntries {border:1px solid #dae5e6; alternate-background-color:#f5f9f8;}
+QListWidget#legendEntries::item {padding:4px 2px;}
+QListWidget#legendEntries::item:selected {background:#ddf2ec; color:#09665c;}

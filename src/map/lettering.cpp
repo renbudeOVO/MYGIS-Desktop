@@ -95,13 +95,13 @@ void queueLabel(QVector<Label>& queue,const Feature& feature,const Symbol& s,con
     }
     queue.append({std::move(text),c,rect,&s,opacity,angle,dim==0,font});
 }
-int drawLabels(QPainter& p,QVector<Label>& labels,double scale){
+int drawLabels(QPainter& p,QVector<Label>& labels,double scale,QSize size){
     Occupied grid(scale);
     std::reverse(labels.begin(),labels.end());
     std::stable_sort(labels.begin(),labels.end(),[](const Label& a,const Label& b){
         return a.symbol->lettering.priority>b.symbol->lettering.priority;
     });
-    const auto viewport=QRectF(p.viewport());
+    const auto viewport=QRectF(QPointF{},size);
     int placed=0,seen=0;
     for(const auto& label:std::as_const(labels)){
         if(++seen%128==0)progress();

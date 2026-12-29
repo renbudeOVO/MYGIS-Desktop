@@ -497,6 +497,16 @@ void MainWindow::exportData() {
 }
 void MainWindow::exportMap() {
     Project scene=project;scene.view=canvas->view();
-    exportLayout(this,scene,filename.isEmpty()?(demo?"青屿湾 · 公共交通":active()->name):QFileInfo(filename).completeBaseName());
+    QString name=scene.mapName;
+    if(scene.mapCount()==1&&name=="地图 1")
+        name=filename.isEmpty()?(active()?active()->name:"专题地图"):QFileInfo(filename).completeBaseName();
+    QString exported;
+    const auto result=exportLayout(this,scene,name,&exported);
+    if(!result)return;
+    if(project.printLayout!=*result){
+        auto next=project;next.printLayout=*result;
+        commit(std::move(next),"保存地图排版");
+    }
+    notify(exported.isEmpty()?"已应用布局，保存工程后可继续编辑":"地图已导出到 "+QDir::toNativeSeparators(exported),6500);
 }
 }
