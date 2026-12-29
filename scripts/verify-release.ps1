@@ -4,7 +4,7 @@
 param(
     [Parameter(Mandatory)] [string]$Downloads,
     [Parameter(Mandatory)] [string]$Reports,
-    [ValidatePattern('^\d+\.\d+\.\d+$')] [string]$Version = '2.0.0',
+    [ValidatePattern('^\d+\.\d+\.\d+$')] [string]$Version = '2.1.0',
     [ValidatePattern('^[0-9a-fA-F]{64}$')] [string]$ChecksumDigest
 )
 $ErrorActionPreference = 'Stop'
@@ -54,6 +54,16 @@ function Invoke-DesktopTest([string]$Binary, [string]$Case, [int]$ExpectedExit =
         throw "Diagnostics failed for $Case. $($info | ConvertTo-Json -Compress)"
     }
     Write-Output "$Case passed. Qt $($info.Qt), GDAL $($info.GDAL), $($info.driverCount) drivers, $($info.layers) layers, route $($info.routeMeters) m."
+    if ([Version]$Version -ge [Version]'2.1.0') {
+        if ($info.mapCount -ne 2 -or $info.bookPages -ne 2 -or $info.mapLabels -lt 1 -or
+            $info.svgPaths -lt 1 -or $info.svgTexts -lt 1 -or $info.tools -lt 100 -or $info.taskGuides -lt 10 -or
+            $info.terrain.maximum -le $info.terrain.minimum -or $info.terrain.vertical -ne 4 -or
+            (Get-Item -LiteralPath "$output\地形排版.png").Length -lt 10000 -or
+            (Get-Item -LiteralPath "$output\练习地图集.pdf").Length -lt 10000) {
+            throw "Studio diagnostics failed for $Case. $($info | ConvertTo-Json -Compress)"
+        }
+        Write-Output "Studio passed. $($info.mapCount) maps, $($info.mapLabels) labels, $($info.svgPaths) SVG paths, terrain $($info.terrain.minimum) to $($info.terrain.maximum) m."
+    }
 }
 
 $invalid = 'Z:\missing-mygis-sdk'

@@ -111,7 +111,7 @@ public:
         QFont f=font();f.setPixelSize(15);f.setWeight(QFont::DemiBold);p.setFont(f);p.setPen(Qt::white);
         p.drawText(17,23,p.fontMetrics().elidedText("A    "+a,Qt::ElideRight,width()-165));
         p.drawText(17,49,p.fontMetrics().elidedText("B    "+b,Qt::ElideRight,width()-165));
-        p.drawText(QRect(width()-138,8,120,24),Qt::AlignRight,"MYGIS  2.0");
+        p.drawText(QRect(width()-138,8,120,24),Qt::AlignRight,"MYGIS  2.1");
         QString kind=direction==0?"左 A · 右 B":direction==1?"上 A · 下 B":QString("B 透明叠加 %1%").arg(qRound(ratio*100));
         p.drawText(QRect(width()-153,34,135,24),Qt::AlignRight,kind);
         p.translate(0,70);p.setClipRect(rect());

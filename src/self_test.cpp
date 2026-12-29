@@ -1,6 +1,7 @@
 #include "core/context.h"
 #include "core/demo.h"
 #include "core/geo.h"
+#include "core/maps.h"
 #include "core/project.h"
 #include "core/vector_io.h"
 #include "analysis/operation.h"
@@ -8,6 +9,7 @@
 #include "analysis/vector.h"
 #include "map/layout.h"
 #include "ui/window.h"
+#include "ui/tool_finder.h"
 #include <gdal_priv.h>
 #include <geos_c.h>
 #include <QApplication>
@@ -22,6 +24,7 @@
 #include <QScreen>
 #include <QSettings>
 #include <QDir>
+#include <QXmlStreamReader>
 
 namespace mygis {
 int selfTest(QApplication& app,const QString& report) {
@@ -98,8 +101,47 @@ int selfTest(QApplication& app,const QString& report) {
             if(!sameGrid(l.image,readRaster(folder.filePath("影像.hdr"))))problem("ENVI 转换后网格不符。");
         }
         if(!status.contains("ndviCount"))problem("缺少练习影像。");
-        Layout opt;opt.title="青屿湾公交站点";opt.dpi=150;
-        writeLayout(p,opt,folder.filePath("地图.pdf"));
+        status["mapCount"]=p.mapCount();
+        status["tools"]=catalog().size()+mapCommands().size();
+        status["toolGroups"]=toolCategories().size();
+        status["taskGuides"]=taskPaths().size();
+        if(p.mapCount()!=2||p.groups.size()!=3||mapAt(p,1).groups.size()!=2)
+            problem("示例地图和分组回读有误。");
+        auto urban=readLayout(p.printLayout);
+        auto land=readLayout(mapAt(p,1).printLayout);
+        urban.dpi=land.dpi=150;
+        auto proof=layoutSample(p,urban,1200);
+        if(proof.spots.isEmpty()||proof.denominator<=0)problem("排版标注或比例尺未生效。");
+        status["mapLabels"]=proof.spots.size();
+        auto revised=urban;
+        const auto mark=proof.spots.first();
+        auto& hidden=revised.labelEdits[mark.key];hidden.revision=mark.revision;hidden.hidden=true;
+        auto updated=layoutSample(p,readLayout(layoutJson(revised)),1200);
+        for(const auto& s:updated.spots)if(s.key==mark.key)problem("地名隐藏没有生效。");
+        auto terrain=p;switchMap(terrain,1);
+        LayoutCache cache;
+        auto examplePage=layoutSample(terrain,land,1200,&cache);
+        if(!land.insetTerrain||cache.plate.image.isNull()||cache.plate.low>=cache.plate.high||
+           !examplePage.image.save(folder.filePath("地形排版.png")))problem("高程立体插图生成失败。");
+        status["terrain"]=QJsonObject{{"minimum",cache.plate.low},{"maximum",cache.plate.high},
+                                     {"vertical",cache.plate.camera.vertical},{"texture",cache.plate.texture}};
+        writeLayout(p,urban,folder.filePath("地图.pdf"));
+        writeMapBook(p,{{0,urban},{1,land}},folder.filePath("练习地图集.pdf"));
+        status["bookPages"]=2;
+        const auto svgPath=folder.filePath("地图.svg");
+        writeLayout(p,urban,svgPath);
+        QFile svg(svgPath);
+        if(!svg.open(QIODevice::ReadOnly))problem("无法回读 SVG。");
+        QXmlStreamReader xml(&svg);
+        int shapes=0,words=0;
+        while(!xml.atEnd()){
+            xml.readNext();
+            if(!xml.isStartElement())continue;
+            if(xml.name()==QStringLiteral("path"))++shapes;
+            if(xml.name()==QStringLiteral("text"))++words;
+        }
+        if(xml.hasError()||!words||!shapes)problem("SVG 图形或文字缺失。");
+        status["svgPaths"]=shapes;status["svgTexts"]=words;
         QTimer escape;
         QObject::connect(&escape,&QTimer::timeout,&app,[] {
             if(auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {

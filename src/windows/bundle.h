@@ -172,7 +172,7 @@ struct Progress {
         initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
         if (initialized && SUCCEEDED(CoCreateInstance(CLSID_ProgressDialog, nullptr, CLSCTX_INPROC_SERVER,
                                                      IID_PPV_ARGS(&dialog)))) {
-            dialog->SetTitle(L"MYGIS 2.0");
+            dialog->SetTitle(L"MYGIS 2.1");
             dialog->SetLine(1, L"正在准备离线运行库，完成后将自动打开地图。", FALSE, nullptr);
             dialog->StartProgressDialog(nullptr, nullptr, PROGDLG_NOTIME | PROGDLG_NOCANCEL, nullptr);
         }

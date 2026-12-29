@@ -23,7 +23,7 @@ std::wstring quote(const std::wstring& value) {
     return out+L"\"";
 }
 int error(const std::wstring& message,bool silent) {
-    if(!silent)MessageBoxW(nullptr,message.c_str(),L"MYGIS 2.0",MB_OK|MB_ICONERROR);
+    if(!silent)MessageBoxW(nullptr,message.c_str(),L"MYGIS 2.1",MB_OK|MB_ICONERROR);
     return 1;
 }
 }
