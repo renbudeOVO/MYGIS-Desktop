@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="referrer" content="no-referrer" />
+    <title>从这里开始 · MYGIS 2.1 地图工作室</title>
+    <link rel="stylesheet" href="示例与图解/style.css" />
+  </head>
+  <body id="top">
+    <header>
+      <div class="wrap">
+        <a class="logo" href="#top"
+          ><svg width="36" height="34" viewBox="0 0 38 36" aria-hidden="true">
+            <circle cx="29" cy="6" r="2.5" fill="#f6b973" />
+            <path fill="#7ddfc0" d="M2 23 13 6 20 16 25 10 36 23 26 20 17 23 9 20Z" />
+            <path
+              fill="none"
+              stroke="#abefe2"
+              stroke-width="2.4"
+              d="M3 27 10 24 18 27 26 24 35 27M8 30 18 34 30 30"
+            /></svg
+          >MYGIS <i>2.1</i></a
+        >
+        <nav aria-label="页面导航">
+          <a href="#quick">跟着做</a><a href="#sample">示例地图</a><a href="#index">工具索引</a
+          ><a href="#save">保存与迁移</a>
+        </nav>
+      </div>
+    </header>
+    <main>
+      <section class="hero" aria-labelledby="main-title">
+        <div class="wrap">
+          <div>
+            <div class="eyebrow">地图工作室　/　{{version}}</div>
+            <h1 id="main-title">第一张地图，<br /><em>从青屿湾开始。</em></h1>
+            <p>在虚构的城市里找公交站、试配色、转动山体。把自己满意的版本排成一页，打印出来。</p>
+            <div class="cta">
+              <a class="go" href="#quick">开始第一步 <span aria-hidden="true">↓</span></a
+              ><a href="示例与图解/青屿湾双页图册.pdf">先看两页成图 ↗</a>
+            </div>
+            <small
+              >本图解可以离线使用。另行<a href="{{assets}}MYGIS-{{version}}-Windows-x64.exe"
+                >下载 Windows x64 单文件版 ↗</a
+              ><br />双击 EXE，首次启动会自动准备运行库。</small
+            >
+          </div>
+          <figure>
+            <button data-zoom="1" aria-label="放大查看 MYGIS 工作区">
+              <img
+                alt="MYGIS 的图层树、地图标签和任务式工具箱"
+                width="1366"
+                height="768"
+                style="height: auto"
+                src="示例与图解/界面/home.png"
+              />
+            </button>
+            <figcaption>
+              <span>青屿湾 · 公交与街区　/　内置模拟数据</span><span>点击图片放大</span>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="quick">
+        <div class="wrap">
+          <div class="eyebrow">01　/　操作图解</div>
+          <div class="lead">
+            <h2>你想先做哪一步？</h2>
+            <small>练习地图不见了？点「工程 → 打开练习地图」</small>
+          </div>
+          <div class="actions" id="topics" aria-label="选择操作主题"></div>
+          <div class="module">
+            <div id="lesson" aria-live="polite"></div>
+            <figure class="gallery">
+              <button data-zoom="1" class="photo" aria-label="放大操作截图">
+                <img src="示例与图解/界面/search.png" alt="搜索学校点位统计" id="shot" />
+              </button>
+              <div id="images" class="carousel"></div>
+              <figcaption class="tap">点小标题切换截图，点大图查看原尺寸</figcaption>
+            </figure>
+          </div>
+          <noscript
+            ><p>
+              请用支持本地脚本的浏览器查看操作图解，或打开软件，按 F1 阅读「第一张打印地图」。
+            </p></noscript
+          >
+        </div>
+      </section>
+      <section class="white" id="sample">
+        <div class="wrap">
+          <div class="eyebrow">02　/　实际成果</div>
+          <div class="lead"><h2>从平面的等高线，看到山的起伏</h2></div>
+          <div class="mountain">
+            <button data-zoom="1" aria-label="放大青屿湾地形图">
+              <img loading="lazy" alt="青屿湾地形的平面图与立体示意图" src="示例与图解/地形对照.png" />
+            </button>
+            <div>
+              <h3>同一片山地，两种读法</h3>
+              <p>
+                打开「地形概览」，在左图中找出等高线最密的山坡，再看右图的坡面。点击「立体地形」旋转山体，点「保存视角」，按
+                <kbd>Ctrl</kbd> + <kbd>P</kbd> 排版。需要相同的纸张设置时，选择「套用模板」，打开随附的
+                <code>平面与立体地形对照.mylayout</code>。
+              </p>
+              <div class="links">
+                <a href="示例与图解/青屿湾双页图册.pdf#page=2">查看图册第二页 ↗</a
+                ><a href="#quick" data-topic="6">跟着做立体地形 ↑</a>
+              </div>
+              <div class="sidenote">
+                左图比例尺用于平面主图。右图对高度作了夸张处理，不能按主图比例尺量距。请用原始 DEM
+                计算坡度、剖面和等高线。青屿湾的地形和图层均为教学模拟数据。
+              </div>
+            </div>
+          </div>
+          <div class="samples">
+            <article class="sample">
+              <span>01 / 两张地图</span>
+              <h3>青屿湾双页图册</h3>
+              <p>同一工程，第一页看公交与街区，第二页看河谷与地形。</p>
+              <div class="links">
+                <a href="示例与图解/青屿湾双页图册.pdf">打开 PDF ↗</a
+                ><a href="示例与图解/平面与立体地形对照.mylayout" download>版式模板</a>
+              </div>
+            </article>
+            <article class="sample">
+              <span>02 / 按区出图</span>
+              <h3>四个公园分区图</h3>
+              <p>每页以一个面为中心。留白随图形适配，淡化区外，统一图例。</p>
+              <div class="links">
+                <a href="示例与图解/四个公园分区图.pdf">打开四页 PDF ↗</a
+                ><a href="#quick" data-topic="5">跟着做 ↑</a>
+              </div>
+            </article>
+            <article class="sample">
+              <span>03 / 可编辑图形</span>
+              <h3>公交与局部放大</h3>
+              <p>局部放大 2.5 倍。SVG 可编辑图形、标题和图例，地名已转为轮廓。</p>
+              <div class="links">
+                <a href="示例与图解/公交与局部放大.svg">打开 SVG ↗</a
+                ><a href="示例与图解/公交与局部放大.pdf">打开 PDF ↗</a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section id="index">
+        <div class="wrap">
+          <div class="eyebrow">03　/　离线工具索引</div>
+          <div class="lead">
+            <h2>输入一个地物或动作</h2>
+            <p>
+              10 个分类，共 100 个操作入口。找到名称后，在软件里按 <kbd>Ctrl</kbd> + <kbd>K</kbd> 搜索。
+            </p>
+          </div>
+          <div class="searchrow">
+            <input
+              id="query"
+              type="search"
+              placeholder="试试投影、Excel、等高线、最短路径或 NDVI"
+              autocomplete="off"
+              aria-label="搜索工具"
+            /><select id="category" aria-label="按用途筛选工具">
+              <option value="">全部分类</option></select
+            ><button class="chip" id="clear">重置</button>
+          </div>
+          <div class="examples">
+            试一试　<button class="chip">坐标</button><button class="chip">车站</button
+            ><button class="chip">叠加</button><button class="chip">去云</button
+            ><button class="chip">坡度</button><button class="chip">打印</button>
+          </div>
+          <p class="search-tip" id="count" role="status"></p>
+          <div class="tools" id="results"></div>
+          <button class="more" id="more">显示更多</button>
+        </div>
+      </section>
+      <section class="white" id="save">
+        <div class="wrap faq">
+          <div>
+            <div class="eyebrow">04　/　保存与迁移</div>
+            <h2>把成果安全带走</h2>
+            <p class="info">先留好原始数据与老工程，练习时可以从副本开始。自检与使用提示都能在本机查看。</p>
+          </div>
+          <div>
+            <details open>
+              <summary>2.0 做的工程还能打开吗？</summary>
+              <p>
+                可以。2.1 会要求先选保存位置。给新工程换个文件名，保留原件。2.1 的第 3 版工程格式不能用 2.0
+                打开。
+              </p>
+            </details>
+            <details>
+              <summary>怎么给别人一套能打开的地图？</summary>
+              <p>
+                普通 <code>.mygis</code> 可能仍引用外部数据。用「工程 →
+                打包工程与数据」生成新目录，复制整个目录，换位置试开。分享前核对敏感字段、位置、隐藏图层和历史。若对方只看结果，可以交付排版
+                PDF。
+              </p>
+            </details>
+            <details>
+              <summary>想导出带坐标的图片，选哪个？</summary>
+              <p>
+                在制图页选择「纯地图 · GeoTIFF」，或选 PNG 并带齐 PGW 和 PRJ。这两种都输出 RGB
+                画面。要保留波段或高程数值，用工具箱里的「栅格格式转换」。导出当前矢量图层用 Ctrl+E。
+              </p>
+            </details>
+            <details>
+              <summary>程序需要安装什么？</summary>
+              <p>
+                单文件和
+                <a href="{{assets}}MYGIS-{{version}}-Windows-x64.zip">备用便携 ZIP</a>
+                选一种即可。压缩包要完整解压，双击最外层的 MYGIS.exe，保留 app 文件夹。运行程序无需单独安装
+                Qt、GDAL、Python 或数据库。此版本没有代码签名，Windows 可能提示未知发布者。请核实来源和
+                <a href="{{assets}}SHA256SUMS.txt">SHA-256 校验值</a>。
+              </p>
+              <p>
+                单文件版首次向 <code>%LOCALAPPDATA%\MYGIS\Desktop\runtime</code> 写入约 163 MiB
+                的组件。下次自动校验并复用。请把工程放在自己的工作目录。
+              </p>
+            </details>
+            <details>
+              <summary>如何继续开发？</summary>
+              <p>
+                <a href="{{assets}}MYGIS-{{version}}-source.zip">源码 ZIP</a>
+                包含应用代码、构建说明、测试和图解生成脚本。解压后阅读
+                <code>docs/BUILD.md</code>。对应的第三方组件源码与配方见<a
+                  href="{{assets}}MYGIS-dependency-sources.zip"
+                  >依赖源码包</a
+                >。以上下载链接需要联网。
+              </p>
+            </details>
+            <details>
+              <summary>我想换成自己的数据</summary>
+              <p>
+                先保存练习成果，选择「工程 → 新建空白工程」。添加表格时核实 X、Y 列和源坐标系。Shapefile
+                请带齐同名文件，ENVI 影像要保留头文件。图层没对齐时，先核对数据提供方声明的坐标系和单位。按
+                F1 可阅读影像配准、坐标换算与格式转换的操作说明。
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="bottom">
+      <div class="wrap">
+        <span>MYGIS　/　{{version}} · 从大学课程设计继续出发</span><a href="#top">返回顶部 ↑</a>
+      </div>
+    </footer>
+    <dialog id="viewer">
+      <header><span id="viewerTitle"></span><button id="closeViewer">关闭　Esc</button></header>
+      <img alt="" id="big" />
+    </dialog>
+    <script src="示例与图解/content.js"></script>
+    <script src="示例与图解/guide.js"></script>
+  </body>
+</html>

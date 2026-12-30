@@ -16,6 +16,7 @@
 #include <QDoubleSpinBox>
 #include <QMessageBox>
 #include <QDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QTableView>
 #include <QTableWidget>
@@ -56,6 +57,13 @@ void wait(Canvas* map) {
 }
 void capture(QWidget* widget,QString name) {
     if(captureFolder.isEmpty())return;
+    // Completed raster operations briefly display the full output path. Wait
+    // until that message disappears before saving any map for documentation.
+    if(auto* notice=widget->findChild<QLabel*>("notice");
+       notice&&notice->isVisible()&&
+       (notice->text().contains(":/")||notice->text().contains(":\\"))){
+        CHECK(QTest::qWaitFor([notice]{return !notice->isVisible();},10000));
+    }
     CHECK(widget->grab().save(captureFolder+"/"+name+".png"));
 }
 QAbstractButton* byText(QWidget* parent,const QString& label) {
@@ -774,7 +782,7 @@ void run(QApplication& app) {
 }
 int main(int argc,char** argv) {
     QApplication app(argc,argv);
-    app.setApplicationName("MYGIS-UI-Test");app.setOrganizationName("MYGIS-Tests");app.setApplicationVersion("2.0.0");
+    app.setApplicationName("MYGIS-UI-Test");app.setOrganizationName("MYGIS-Tests");app.setApplicationVersion(MYGIS_VERSION);
     captureFolder=app.arguments().value(1);if(!captureFolder.isEmpty())QDir().mkpath(captureFolder);
     initializeGis();theme();
     try{run(app);puts("OK");return 0;}

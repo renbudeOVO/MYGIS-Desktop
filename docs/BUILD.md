@@ -1,6 +1,6 @@
 # 从源码构建 MYGIS
 
-公开版下载请到 [Releases](https://github.com/renbudeOVO/MYGIS-Desktop/releases) 选择 Windows x64 的 EXE 或 ZIP。当前 2.1 分支为试用版，公开 2.0 下载不含这些改动。本页供修改源码和制作发行包的开发者使用。
+只想使用地图软件，请下载 [2.1.0 Windows x64 程序](https://github.com/renbudeOVO/MYGIS-Desktop/releases/tag/v2.1.0)。本页面向开发者。可以使用[随发行版提供的源码 ZIP](https://github.com/renbudeOVO/MYGIS-Desktop/releases/download/v2.1.0/MYGIS-2.1.0-source.zip)，也可以从 Git 检出 `v2.1.0` 标签。
 
 ## 本地编译
 
@@ -39,9 +39,23 @@ python scripts\package.py --output dist\2.1.0
 
 打包脚本要求空输出目录，解析主程序、Qt 插件、GDAL 驱动的 DLL 依赖，校验 Microsoft 运行库的 SHA-256、数字签名和版本，并写入组件清单和许可。输出包括完整便携目录、ZIP、单文件 EXE、依赖源码包和 `SHA256SUMS.txt`。单文件版使用 Windows 压缩 API 将便携目录嵌入启动器资源，在首次启动时写入当前用户的本地应用数据目录。可用 `--stage-only` 仅生成便携目录。
 
+## 离线教程与工具索引
+
+完成默认编译后，在安装了简体中文字体的 Windows 上从仓库根目录运行以下命令。它使用 Python 3.11 及以上版本的标准库，运行时无须安装浏览器依赖。
+
+```powershell
+python scripts/build-guide.py --output dist/2.1.0
+```
+
+脚本以 Windows 平台插件运行 `studio_tests`、`layout_tests` 和 `series_tests`。窗口在后台绘制，仅使用内置模拟数据。工具名称、说明和分类直接来自应用内的工具清单。教程文字与网页资源在 [docs/offline](offline) 目录。脚本只收集指定的截图、版式与成图，生成 `MYGIS-2.1.0-Guide-zh-CN.zip`，无需另行分发临时测试文件。打开教程前先完整解压。
+
+- 如果有意改动了工具列表，给上述命令加上 `--write-index`，检查 [TOOLS.md](TOOLS.md) 的变化。默认发现不一致会停止。
+- 已有审阅过的本版本测试输出时，`--assets` 可以指向含 `studio`、`layout`、`series` 三个子目录的文件夹。公开截图请核对中文字体、文件名和隐私信息。
+- 打包脚本和教程脚本都不会覆盖既有附件。请先打程序包，再将图解包和源码归档加入同一版本的发行目录。正式发行的 `SHA256SUMS.txt` 还应包含这两个附件。GitHub 自动生成的 Source code 归档有不同的目录前缀。
+
 ## 验证发行附件
 
-在 PowerShell 7 中指定包含 EXE、ZIP 和校验文件的目录，再指定一个尚不存在的报告目录。运行前应从可信来源独立核对 `SHA256SUMS.txt` 的哈希。`-ChecksumDigest` 可传入原始构建时记录的该文件 SHA-256。
+在 PowerShell 7 中指定包含同版本 EXE、便携 ZIP 和校验文件的目录，再指定一个尚不存在的报告目录。运行前应从可信来源独立核对 `SHA256SUMS.txt` 的哈希。`-ChecksumDigest` 可传入原始构建时记录的该文件 SHA-256。
 
 ```powershell
 .\scripts\verify-release.ps1 -Downloads .\dist\2.1.0 -Reports .\build\release-check

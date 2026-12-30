@@ -5,7 +5,10 @@
 #include "map/relief.h"
 #include "map/lettering.h"
 #include "map/cartography.h"
+#include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include "ui/map_preview.h"
 #include "ui/layout_canvas.h"
 #include <QListWidget>
@@ -106,6 +109,25 @@ void checkGuide(QDialog* d,const QString& title,const QString& capture={}){
     });
     trigger->click();
     CHECK(seen&&problemSeen.isEmpty()&&d->isVisible());
+}
+// Drive both public tool indexes from the same registry the application uses.
+// Export only built-in descriptions, never layer names or application settings.
+void writeGuideIndex(){
+    QJsonArray entries,groups;
+    for(const auto* list:{&catalog(),&mapCommands()})for(const auto& t:*list){
+        entries.append(QJsonObject{{"id",t.id},{"name",t.name},{"desc",t.description},
+                                   {"words",t.keywords},{"note",t.note}});
+    }
+    for(const auto& g:toolCategories()){
+        groups.append(QJsonObject{{"id",g.id},{"name",g.label},{"hint",g.examples},
+                                 {"color",g.color},{"ids",QJsonArray::fromStringList(g.tools)}});
+    }
+    QJsonObject index{{"version",QCoreApplication::applicationVersion()},
+                      {"entries",entries},{"groups",groups}};
+    auto bytes=QJsonDocument(index).toJson();
+    QFile file(folder+"/tool-index.json");
+    CHECK(file.open(QIODevice::WriteOnly|QIODevice::NewOnly));
+    CHECK(file.write(bytes)==bytes.size()&&file.flush());
 }
 void verifyTools(){
     QSet<QString> ids;
@@ -765,6 +787,7 @@ void run(QApplication& app){
         }
     });watchdog.start(200);
     verifyTools();
+    if(!folder.isEmpty())writeGuideIndex();
     auto p=sampleProject(tmp.path());auto file=tmp.filePath("青屿湾 · 练习地图.mygis");
     saveProject(p,file);
     checkData(p);treeTest(file);windowTest(file);
@@ -783,7 +806,7 @@ void run(QApplication& app){
 int main(int argc,char** argv){
     QApplication app(argc,argv);
     app.setApplicationName("MYGIS-Studio-Test");app.setOrganizationName("MYGIS-Tests");
-    app.setApplicationVersion("2.1.0");folder=app.arguments().value(1);
+    app.setApplicationVersion(MYGIS_VERSION);folder=app.arguments().value(1);
     if(!folder.isEmpty())QDir().mkpath(folder);
     initializeGis();theme();
     try{run(app);puts("OK");return 0;}

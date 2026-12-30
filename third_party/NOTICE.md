@@ -6,7 +6,7 @@ MYGIS 在 Windows 上动态链接 Qt、GDAL、GEOS、PROJ 和其他运行组件�
 
 - Qt Core、Gui、Widgets、Svg、Windows 平台及相应图像插件和翻译使用 LGPL 3.0 选项。详见 `notices/qt-licenses/qtbase/LICENSES/LGPL-3.0-only.txt` 与同目录的 `GPL-3.0-only.txt`。
 - GEOS 和 GNU libiconv 适用 LGPL 2.1。FreeXL 和 SpatiaLite 采用 MPL 1.1 选项。原文在同名目录。
-- 本次发行使用来自 conda-forge 的动态库，保留分发补丁。MYGIS 没有另行修改这些库。当前版本的对应上游源码、补丁、配方和构建说明与应用同时提供，见 [发行附件 MYGIS-dependency-sources.zip](https://github.com/renbudeOVO/MYGIS-Desktop/releases/download/v2.0.0/MYGIS-dependency-sources.zip)。附件内的 sources.json 记录源文件和校验值，安装应用无需下载源码包。
+- 本次发行使用来自 conda-forge 的动态库，保留分发补丁。MYGIS 没有另行修改这些库。当前版本的对应上游源码、补丁、配方和构建说明与应用同时提供，见 [发行附件 MYGIS-dependency-sources.zip](https://github.com/renbudeOVO/MYGIS-Desktop/releases/download/v2.1.0/MYGIS-dependency-sources.zip)。附件内的 sources.json 记录源文件和校验值，安装应用无需下载源码包。
 - 程序使用 FreeType 许可选项。Portions of this software are copyright © 2026 The FreeType Project (www.freetype.org). All rights reserved.
 - This software is based in part on the work of the Independent JPEG Group.
 - SQLite is in the public domain. 数据库、字典与坐标参数各自的许可继续适用。
